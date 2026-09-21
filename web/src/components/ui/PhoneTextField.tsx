@@ -26,38 +26,20 @@ export const PhoneTextField = forwardRef<HTMLInputElement, PhoneTextFieldProps>(
 
     // Format phone number as user types
     const formatPhoneNumber = useCallback((inputValue: string): string => {
-        // Remove all non-digit characters
         const digits = inputValue.replace(/\D/g, '');
-
-        // If empty, return empty string
         if (digits.length === 0) return '';
 
-        let formatted = '';
-
-        // Check if it starts with country code (92)
         if (digits.startsWith('92')) {
-            // Format: +92 3XX-XXXXXXX
-            if (digits.length <= 2) {
-                formatted = '+' + digits;
-            } else if (digits.length <= 5) {
-                formatted = '+' + digits.slice(0, 2) + ' ' + digits.slice(2);
-            } else if (digits.length <= 9) {
-                formatted = '+' + digits.slice(0, 2) + ' ' + digits.slice(2, 5) + '-' + digits.slice(5);
-            } else {
-                formatted = '+' + digits.slice(0, 2) + ' ' + digits.slice(2, 5) + '-' + digits.slice(5, 12);
-            }
-        } else {
-            // Local format: xxxx-xxxxxxx
-            if (digits.length <= 4) {
-                formatted = digits;
-            } else if (digits.length <= 11) {
-                formatted = digits.slice(0, 4) + '-' + digits.slice(4);
-            } else {
-                formatted = digits.slice(0, 4) + '-' + digits.slice(4, 11);
-            }
+            if (digits.length <= 2) return '+' + digits;
+            if (digits.length <= 5) return '+' + digits.slice(0, 2) + ' ' + digits.slice(2);
+            if (digits.length <= 9)
+                return '+' + digits.slice(0, 2) + ' ' + digits.slice(2, 5) + '-' + digits.slice(5);
+            return '+' + digits.slice(0, 2) + ' ' + digits.slice(2, 5) + '-' + digits.slice(5, 12);
         }
 
-        return formatted;
+        if (digits.length <= 4) return digits;
+        if (digits.length <= 11) return digits.slice(0, 4) + '-' + digits.slice(4);
+        return digits.slice(0, 4) + '-' + digits.slice(4, 11);
     }, []);
 
     // Handle change with proper event propagation

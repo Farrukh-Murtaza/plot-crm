@@ -14,37 +14,27 @@ import {
     Clock as ClockIcon,
     AlertCircle,
 } from 'lucide-react';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme } from '../../context/useTheme';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { TextField } from '../../components/ui/TextField';
 import { Select } from '../../components/ui/Select';
 import { mockProperties } from '../../data';
-import type { PropertyData } from '../../types';
+import type { PropertyDetail } from '../../types';
 import { EditPropertyForm } from '../../forms';
-
-// ---------- Status filter options ----------
-const STATUS_OPTIONS = [
-    { value: 'all', label: 'All' },
-    { value: 'available', label: 'Available' },
-    { value: 'sold', label: 'Sold' },
-    { value: 'reserved', label: 'Reserved' },
-    { value: 'pending', label: 'Pending' },
-];
+import { STATUS_OPTIONS } from '../../constants/property';
 
 const PropertiesMap: React.FC = () => {
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
 
-    // Lifted into state so booking actually persists in this session,
-    // instead of reading a static import that never changes.
-    const [properties, setProperties] = useState<PropertyData[]>(mockProperties);
+    const [properties, setProperties] = useState<PropertyDetail[]>(mockProperties);
 
-    const [selectedProperty, setSelectedProperty] = useState<PropertyData | null>(null);
+    const [selectedProperty, setSelectedProperty] = useState<PropertyDetail | null>(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState<string>('all');
     const [filterBlock, setFilterBlock] = useState<string>('all');
-    const [bookingProperty, setBookingProperty] = useState<PropertyData | null>(null);
+    const [bookingProperty, setBookingProperty] = useState<PropertyDetail | null>(null);
 
     const user = JSON.parse(localStorage.getItem('user') || '{}');
 
@@ -94,7 +84,7 @@ const PropertiesMap: React.FC = () => {
     }, [properties]);
 
     // ---------- Status helpers ----------
-    const getStatusConfig = (status: PropertyData['status']) => {
+    const getStatusConfig = (status: PropertyDetail['status']) => {
         const configs = {
             available: {
                 label: 'Available',
@@ -125,7 +115,7 @@ const PropertiesMap: React.FC = () => {
         return configs[status];
     };
 
-    const getStatusBorderColor = (status: PropertyData['status']) => {
+    const getStatusBorderColor = (status: PropertyDetail['status']) => {
         switch (status) {
             case 'available':
                 return 'border-success/50 hover:border-success';
@@ -149,7 +139,7 @@ const PropertiesMap: React.FC = () => {
         }).format(amount);
 
     // Called by EditPropertyForm (mode="book") on submit — replaces the old dead handleBook.
-    const handleBookingSave = (updated: PropertyData) => {
+    const handleBookingSave = (updated: PropertyDetail) => {
         setProperties((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
         setBookingProperty(null);
         setSelectedProperty(null);
@@ -167,6 +157,8 @@ const PropertiesMap: React.FC = () => {
                                 className="p-2 rounded-lg hover:bg-muted transition-colors"
                                 aria-label="Back to Dashboard"
                             >
+
+
                                 <ArrowLeft size={20} className="text-muted-foreground" />
                             </button>
                             <div className="flex items-center gap-2">
@@ -320,7 +312,7 @@ const PropertiesMap: React.FC = () => {
                                         </div>
                                         <div className="flex items-center justify-between text-sm">
                                             <span className="text-muted-foreground">Price</span>
-                                            <span className="font-semibold text-primary">{formatCurrency(property.price)}</span>
+                                            <span className="font-semibold text-primary">{formatCurrency(property.totalAmount)}</span>
                                         </div>
                                         {property.owner && (
                                             <div className="flex items-center justify-between text-sm">
@@ -376,7 +368,7 @@ const PropertiesMap: React.FC = () => {
                             </div>
                             <div className="p-3 bg-muted rounded-lg">
                                 <p className="text-xs text-muted-foreground">Price</p>
-                                <p className="font-semibold text-foreground">{formatCurrency(selectedProperty.price)}</p>
+                                <p className="font-semibold text-foreground">{formatCurrency(selectedProperty.totalAmount)}</p>
                             </div>
                         </div>
 

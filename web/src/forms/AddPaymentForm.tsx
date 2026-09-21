@@ -1,24 +1,26 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import type { AddPaymentFormData } from '../types';
+import type { Payment } from '../types';
 import { Select, Textarea, TextField } from '../components/ui';
 import { PAYMENT_TYPES, PAYMENT_METHODS } from '../constants/payment';
 
 interface AddPaymentFormProps {
-    onSave: (data: AddPaymentFormData) => void;
+    onSave: (data: Payment) => void;
     onCancel: () => void;
     isLoading?: boolean;
 }
 
 
-const emptyForm: AddPaymentFormData = {
+const emptyForm: Payment = {
     date: new Date().toISOString().split('T')[0],
     description: '',
     amount: 0,
     type: 'installment',
     method: 'cash',
     notes: '',
+    receiptNo: '',
+    status: "pending"
 };
 
 export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
@@ -26,7 +28,7 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
     onCancel,
     isLoading = false,
 }) => {
-    const [formData, setFormData] = useState<AddPaymentFormData>(emptyForm);
+    const [formData, setFormData] = useState<Payment>(emptyForm);
     const [error, setError] = useState<string | null>(null);
 
     const handleChange = (
@@ -36,7 +38,7 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
 
         if (name === 'amount') {
             const n = parseFloat(value);
-            setFormData(prev => ({ ...prev, amount: isNaN(n) ? 0 : n }));
+            setFormData((prev: Payment) => ({ ...prev, amount: isNaN(n) ? 0 : n }));
             return;
         }
 

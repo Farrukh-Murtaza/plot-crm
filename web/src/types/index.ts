@@ -1,85 +1,38 @@
 // src/types/index.ts
 import type { Title, Relation, Occupation } from '../constants/contact';
-import type { PaymentType, PaymentMethod } from '../constants/payment';
+import type { PaymentType, PaymentMethod, PaymentStatus } from '../constants/payment';
+import type { PropertyStatus } from '../constants/property';
+import type { InstallmentType } from '../utils/installments';
 
-export type PaymentStatus = 'paid' | 'pending' | 'overdue';
-export type PaymentFilter = 'all' | PaymentStatus;
-export type PropertyStatus = 'available' | 'sold' | 'reserved' | 'pending';
+export type Theme = "light" | "dark";
 
-export interface AddPaymentFormData {
-    date: string;
-    description: string;
-    amount: number;
-    type: PaymentType;
-    method: PaymentMethod;
-    notes?: string;
-}
-
-
-
-export interface AddPaymentFormData {
-    date: string;
-    description: string;
-    amount: number;
-    type: PaymentType
-    method: PaymentMethod;
-    notes?: string;
-}
-
-
-export interface Nominee {
+export interface Person {
     id?: string;
-    name: string;
     title: Title;
-    relation: Relation;
+    name: string;
     cnic: string;
     phone: string;
     email?: string;
+    address: string;
 }
 
-export interface OwnerDetail {
-    id?: string;
-    title: Title;
-    name: string;
+export interface OwnerDetail extends Person {
     relation: Relation;
-    relationName?: string;
-    cnic: string;
-    phone: string;
+    relationName: string;
     whatsapp: string;
-    email: string;
     occupation: Occupation;
     customOccupation?: string;
-    address: string;
-    nominee: Nominee | null;
+    nominee: NomineeDetail | null;
     joinDate?: string;
 }
 
-export interface EditOwnerFormData {
-    id?: string;
-    title: string;
-    name: string;
-    relation: string;
-    relationName?: string;
-    cnic: string;
-    phone: string;
-    whatsapp: string;
-    email: string;
-    occupation: string;
-    customOccupation?: string;
-    address: string;
-    nominee?: {
-        name: string;
-        title: string;
-        relation: Relation;
-        cnic: string;
-        phone: string;
-        email?: string;
-    } | null;
-    joinDate?: string;
+export interface NomineeDetail extends Person {
+    relation: Relation;
+    relationName: string;
 }
 
 export interface Payment {
-    id: string;
+    id?: string;
     date: string;
     description: string;
     receiptNo: string;
@@ -91,20 +44,30 @@ export interface Payment {
 }
 
 export interface Document {
+    id?: string,
     name: string;
     type: string;
     uploadedAt: string;
     url: string;
 }
-
 export interface Note {
-    id: string;
+    id?: string;
     content: string;
     createdAt: string;
     createdBy: string;
 }
 
-
+export interface InstallmentPlan {
+    installmentType: InstallmentType;
+    planYears: number;
+    planStartDate: string; // ISO date, e.g. "2026-09-12"
+    totalInstallments: number;
+    paidInstallments: number;
+    pendingInstallments: number;
+    installmentAmount: number;
+    nextDueDate?: string;
+    nextDueAmount?: number;
+}
 export interface Property {
     id: string;
     number: string;
@@ -112,66 +75,47 @@ export interface Property {
     block: string;
     street: string;
     status: PropertyStatus;
-    price: number;
+    dimensions: {
+        width: number;
+        length: number;
+    };
+}
+
+export interface PropertyMap extends Property {
+    totalAmount: number;
     owner?: {
         name: string;
         phone: string;
-        email: string;
+        cnic: string;
     };
     bookingDate?: string;
     totalPaid?: number;
     pendingAmount?: number;
 }
 
-
-export interface PropertyData {
-    id: string;
-    number: string;
-    size: number;
-    block: string;
-    street: string;
-    status: PropertyStatus;
+export interface PropertyDetail extends Property {
 
     // Pricing
-    price: number;
     ratePerMarla: number;
     totalAmount: number;
-
-    // Premium features
-    isParkFace: boolean;
-    parkFaceCharges: number;
-    isCorner: boolean;
-    cornerCharges: number;
-
-    dimensions: {
-        width: number;
-        length: number;
-    };
-
-    owner?: OwnerDetail;
-    payments: Payment[];
-
-    bookingDate: string;
-    possessionDate?: string;
+    downPayment: number;
     totalPaid: number;
     pendingAmount: number;
 
-    // Installment plan setup (editable on the form)
-    downPayment: number;
-    installmentFrequency: 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
-    planYears: number;
-    planStartDate: string; // ISO date, e.g. "2026-09-12"
+    // Owner Detail & Payments
+    owner: OwnerDetail;
+    payments: Payment[];
 
-    // Installment plan state (computed on save, read by the cron job / dashboard)
-    installmentPlan: {
-        totalInstallments: number;
-        paidInstallments: number;
-        pendingInstallments: number;
-        installmentAmount: number;
-        nextDueDate?: string;
-        nextDueAmount?: number;
-    };
+    // Premium features
+    isParkFace: boolean;
+    parkFaceCharges?: number;
+    isCorner: boolean;
+    cornerCharges?: number;
 
+    // Installment Plan
+    installmentPlan: InstallmentPlan;
+    bookingDate: string;
+    possessionDate?: string;
     documents: Document[];
     notes: Note[];
 }

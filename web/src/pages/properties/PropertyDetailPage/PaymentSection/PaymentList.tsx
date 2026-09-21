@@ -1,0 +1,171 @@
+import { useMemo, useState } from 'react';
+import {
+    ChevronDown,
+    ChevronUp,
+    CreditCard,
+    DollarSign,
+    FileText,
+    TrendingUp,
+} from 'lucide-react';
+import { PaymentStatusBadge } from '../../../../components/badges';
+import type { InstallmentPlan, Payment } from '../../../../types';
+import type { PaymentFilter } from '../../../../constants/payment';
+import { formatCurrency, formatDate } from '../../../../utils/helper';
+
+interface PaymentListProps {
+    payments: Payment[];
+    filter: PaymentFilter;
+    installmentPlan: InstallmentPlan;
+    totalPaid: number;
+    pendingAmount: number;
+}
+
+const PAGE_SIZE = 5;
+
+const getPaymentMethodIcon = (method: Payment['method']) => {
+    switch (method) {
+        case 'cash': return <DollarSign size={14} className="text-success" />;
+        case 'bank_transfer': return <TrendingUp size={14} className="text-primary" />;
+        case 'cheque': return <FileText size={14} className="text-warning" />;
+        case 'online': return <CreditCard size={14} className="text-info" />;
+        default: return <DollarSign size={14} />;
+    }
+};
+
+const getPaymentMethodLabel = (method: Payment['method']) => {
+    switch (method) {
+        case 'cash': return 'Cash';
+        case 'bank_transfer': return 'Bank Transfer';
+        case 'cheque': return 'Cheque';
+        case 'online': return 'Online';
+        default: return method;
+    }
+};
+
+export const PaymentList = ({
+    payments,
+    filter,
+    installmentPlan,
+    totalPaid,
+    pendingAmount,
+}: PaymentListProps) => {
+    const [showAll, setShowAll] = useState(false);
+
+    const filteredPayments = useMemo(() => {
+        if (filter === 'all') return payments;
+        return payments.filter((p) => p.status === filter);
+    }, [payments, filter]);
+
+    const displayedPayments = showAll ? filteredPayments : filteredPayments.slice(0, PAGE_SIZE);
+
+    const { totalInstallments, paidInstallments, nextDueDate } = installmentPlan;
+    const completionPercentage = totalInstallments > 0
+        ? (paidInstallments / totalInstallments) * 100
+        : 0;
+
+    return (
+        <div>
+            {/* Installment Progress */}
+            <div className="mb-4 p-4 bg-muted rounded-lg">
+                <div className="flex justify-between text-sm mb-2">
+                    <span className="text-muted-foreground">Installment Progress</span>
+                    <span className="font-medium">
+                        {paidInstallments}/{totalInstallments}
+                    </span>
+                </div>
+                <div className="w-full h-2 bg-border rounded-full overflow-hidden">
+                    <div
+                        className="h-full bg-primary rounded-full transition-all"
+                        style={{ width: `${completionPercentage}%` }}
+                    />
+                </div>
+                <div className="flex justify-between text-xs text-muted-foreground mt-2">
+                    <span>{completionPercentage.toFixed(0)}% Complete</span>
+                    {nextDueDate && <span>Next Due: {formatDate(nextDueDate)}</span>}
+                </div>
+            </div>
+
+            {/* Payment Table */}
+            <div className="overflow-x-auto">
+                <table className="w-full">
+                    <thead>
+                        <tr className="text-xs text-muted-foreground border-b border-border">
+                            <th className="text-left py-2 px-3">Date</th>
+                            <th className="text-left py-2 px-3">Description</th>
+                            <th className="text-left py-2 px-3">Receipt</th>
+                            <th className="text-left py-2 px-3">Method</th>
+                            <th className="text-right py-2 px-3">Amount</th>
+                            <th className="text-center py-2 px-3">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {displayedPayments.map((payment) => (
+                            <tr
+                                key={payment.id}
+                                className="border-b border-border/50 hover:bg-muted/50 transition-colors"
+                            >
+                                <td className="py-3 px-3 text-sm text-foreground whitespace-nowrap">
+                                    {formatDate(payment.date)}
+                                </td>
+                                <td className="py-3 px-3 text-sm text-foreground">
+                                    {payment.description}
+                                </td>
+                                <td className="py-3 px-3 text-sm font-mono text-foreground">
+                                    {payment.receiptNo}
+                                </td>
+                                <td className="py-3 px-3 text-sm flex items-center gap-1">
+                                    {getPaymentMethodIcon(payment.method)}
+                                    {getPaymentMethodLabel(payment.method)}
+                                </td>
+                                <td className="py-3 px-3 text-sm text-right font-medium text-foreground">
+                                    {formatCurrency(payment.amount)}
+                                </td>
+                                <td className="py-3 px-3 text-center">
+                                    <PaymentStatusBadge status={payment.status} />
+                                </td>
+                            </tr>
+                        ))}
+
+                        {displayedPayments.length === 0 && (
+                            <tr>
+                                <td colSpan={6} className="py-6 text-center text-sm text-muted-foreground">
+                                    No payments match this filter.
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
+            </div>
+
+            {filteredPayments.length > PAGE_SIZE && (
+                <button
+                    type="button"
+                    onClick={() => setShowAll((prev) => !prev)}
+                    className="mt-4 text-sm text-primary hover:text-primary-hover transition-colors flex items-center gap-1"
+                >
+                    {showAll ? (
+                        <>Show Less <ChevronUp size={16} /></>
+                    ) : (
+                        <>View All Payments ({filteredPayments.length}) <ChevronDown size={16} /></>
+                    )}
+                </button>
+            )}
+
+            {/* Payment Summary */}
+            <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-border">
+                <div className="text-center">
+                    <p className="text-xs text-muted-foreground">Total Received</p>
+                    <p className="text-sm font-bold text-success">{formatCurrency(totalPaid)}</p>
+                </div>
+                <div className="text-center">
+                    <p className="text-xs text-muted-foreground">Total Pending</p>
+                    <p className="text-sm font-bold text-danger">{formatCurrency(pendingAmount)}</p>
+                </div>
+                <div className="text-center">
+                    <p className="text-xs text-muted-foreground">Total Installments</p>
+                    <p className="text-sm font-bold text-foreground">{totalInstallments}</p>
+                </div>
+            </div>
+        </div>
+    );
+};

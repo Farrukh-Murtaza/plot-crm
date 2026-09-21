@@ -1,5 +1,6 @@
 import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react';
-import type { PropertyStatus } from '../../types';
+import type { PropertyStatus } from '../../constants/property';
+
 
 interface PropertyStatusBadgeProps {
     status: PropertyStatus;

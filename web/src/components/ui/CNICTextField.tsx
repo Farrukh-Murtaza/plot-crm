@@ -26,25 +26,16 @@ export const CNICTextField = forwardRef<HTMLInputElement, CNICTextFieldProps>(({
 
     // Format CNIC as user types
     const formatCNIC = useCallback((inputValue: string): string => {
-        // Remove all non-digit characters
         const digits = inputValue.replace(/\D/g, '');
-
-        // If empty, return empty string
         if (digits.length === 0) return '';
 
-        // Format: xxxxx-xxxxxxx-x
-        let formatted = '';
         if (digits.length <= 5) {
-            formatted = digits;
+            return digits;
         } else if (digits.length <= 12) {
-            formatted = digits.slice(0, 5) + '-' + digits.slice(5);
-        } else if (digits.length <= 13) {
-            formatted = digits.slice(0, 5) + '-' + digits.slice(5, 12) + '-' + digits.slice(12);
+            return digits.slice(0, 5) + '-' + digits.slice(5);
         } else {
-            formatted = digits.slice(0, 5) + '-' + digits.slice(5, 12) + '-' + digits.slice(12, 13);
+            return digits.slice(0, 5) + '-' + digits.slice(5, 12) + '-' + digits.slice(12);
         }
-
-        return formatted;
     }, []);
 
     // Handle change with proper event propagation

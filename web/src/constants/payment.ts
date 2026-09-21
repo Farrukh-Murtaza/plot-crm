@@ -1,3 +1,7 @@
+
+export type PaymentStatus = 'paid' | 'pending' | 'overdue';
+export type PaymentFilter = 'all' | PaymentStatus;
+
 export const PAYMENT_TYPES = [
     { value: 'installment', label: 'Installment' },
     { value: 'booking', label: 'Booking Fee' },

@@ -71,7 +71,7 @@ const Login: React.FC = () => {
 
     // Mock login function
     const simulateLogin = (email: string, password: string): Promise<LoginResponse> => {
-        console.log(email, password);
+
         return new Promise((resolve) => {
             setTimeout(() => {
                 if (email === 'admin@example.com' && password === 'password') {

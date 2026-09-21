@@ -8,7 +8,7 @@ import { PhoneTextField } from '../components/ui/PhoneTextField';
 import { CNICTextField } from '../components/ui/CNICTextField';
 import { TITLES, RELATIONS, OCCUPATIONS } from '../constants/contact';
 import { addMonthsISO, FREQUENCY_MONTHS, type InstallmentFrequency } from '../utils/installments';
-import type { PropertyData, OwnerDetail } from '../types';
+import type { PropertyDetail, OwnerDetail } from '../types';
 
 const FREQUENCY_OPTIONS = [
     { value: 'monthly', label: 'Monthly' },
@@ -34,8 +34,8 @@ const emptyOwner: OwnerDetail = {
 };
 
 interface EditPropertyFormProps {
-    initialData: PropertyData;
-    onSave: (data: PropertyData) => void;
+    initialData: PropertyDetail;
+    onSave: (data: PropertyDetail) => void;
     onCancel: () => void;
     isLoading?: boolean;
     /** 'edit' = update an already-booked property. 'book' = first-time booking, adds the Buyer + Nominee step. */
@@ -93,7 +93,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     const isFirstStep = step === 0;
     const isLastStep = step === steps.length - 1;
 
-    const [formData, setFormData] = useState<PropertyData & { owner: OwnerDetail }>(() => ({
+    const [formData, setFormData] = useState<PropertyDetail & { owner: OwnerDetail }>(() => ({
         ...initialData,
         isParkFace: Boolean(initialData.isParkFace),
         parkFaceCharges: Number(initialData.parkFaceCharges) || 0,
@@ -101,12 +101,11 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         cornerCharges: Number(initialData.cornerCharges) || 0,
         owner: initialData.owner ?? emptyOwner,
         downPayment: Number(initialData.downPayment) || 0,
-        installmentFrequency: initialData.installmentFrequency ?? 'monthly',
-        planYears: Number(initialData.planYears) || 1,
-        planStartDate: initialData.planStartDate || new Date().toISOString().slice(0, 10),
+        installmentPlan: initialData.installmentPlan ?? 'monthly',
+        planYears: Number(initialData.installmentPlan.planYears) || 1,
+        planStartDate: initialData.installmentPlan.planStartDate || new Date().toISOString().slice(0, 10),
     }));
 
-    const owner = formData.owner;
     const [error, setError] = useState<string | null>(null);
 
     // ---------- Property field handlers ----------
@@ -121,8 +120,13 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     };
 
     const handleFrequencyChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        setFormData(prev => ({ ...prev, installmentFrequency: e.target.value as InstallmentFrequency }));
+        const value = e.target.value as InstallmentFrequency;
+        setFormData(prev => ({
+            ...prev,
+            installmentPlan: { ...prev.installmentPlan, installmentType: value },
+        }));
     };
+
 
     // ---------- Owner field handlers ----------
     const handleOwnerChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -155,12 +159,12 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         field: K,
         value: string,
     ) => {
-        setFormData(prev => ({
+        setFormData((prev) => ({
             ...prev,
             owner: {
                 ...prev.owner,
                 nominee: {
-                    ...(prev.owner.nominee ?? { name: '', title: 'Mr.', relation: 'S/O', cnic: '', phone: '' }),
+                    ...(prev.owner.nominee ?? { name: '', title: 'Mr.', relation: 'S/O', cnic: '', phone: '', address: '', relationName: '' }),
                     [field]: value as NonNullable<OwnerDetail['nominee']>[K],
                 },
             },
@@ -178,7 +182,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     const totalAmount = useMemo(() => (Number(formData.size) || 0) * newMarlaRate, [newMarlaRate, formData.size]);
 
     // ---------- Installment plan calculation ----------
-    const frequencyMonths = FREQUENCY_MONTHS[formData.installmentFrequency];
+    const frequencyMonths = FREQUENCY_MONTHS[formData.installmentPlan.installmentType];
 
     const remainingAmount = useMemo(
         () => Math.max(totalAmount - (Number(formData.downPayment) || 0), 0),
@@ -186,8 +190,8 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     );
 
     const totalInstallments = useMemo(
-        () => Math.max(Math.round((Number(formData.planYears) || 0) * (12 / frequencyMonths)), 0),
-        [formData.planYears, frequencyMonths]
+        () => Math.max(Math.round((Number(formData.installmentPlan.planYears) || 0) * (12 / frequencyMonths)), 0),
+        [formData.installmentPlan.planYears, frequencyMonths]
     );
 
     const installmentAmount = totalInstallments > 0 ? remainingAmount / totalInstallments : 0;
@@ -203,10 +207,18 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         const amount = isLast
             ? Math.round(remainingAmount - installmentAmount * (totalInstallments - 1))
             : Math.round(installmentAmount);
-        const date = addMonthsISO(formData.planStartDate, frequencyMonths * nextIndex);
+        const date = addMonthsISO(formData.installmentPlan.planStartDate, frequencyMonths * nextIndex);
         if (!date) return undefined;
         return { date, amount };
-    }, [paidInstallments, totalInstallments, remainingAmount, installmentAmount, formData.planStartDate, frequencyMonths]);
+    },
+        [
+            paidInstallments,
+            totalInstallments,
+            remainingAmount,
+            installmentAmount,
+            formData.installmentPlan.planStartDate,
+            frequencyMonths
+        ]);
 
     // ---------- Step navigation ----------
     const currentStepLabel = steps[step];
@@ -218,7 +230,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             }
         }
         if (currentStepLabel === 'Installment Plan') {
-            if (!formData.planStartDate) return 'Plan start date is required.';
+            if (!formData.installmentPlan.planStartDate) return 'Plan start date is required.';
         }
         return null;
     };
@@ -266,7 +278,6 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
 
         onSave({
             ...formData,
-            price: totalAmount,
             totalAmount,
             status: isBooking ? 'reserved' : formData.status,
             bookingDate: isBooking ? new Date().toISOString().slice(0, 10) : formData.bookingDate,
@@ -274,6 +285,9 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             pendingAmount: Math.max(totalAmount - (isBooking ? formData.downPayment : formData.totalPaid), 0),
             payments: isBooking ? [...formData.payments, ...bookingPayment] : formData.payments,
             installmentPlan: {
+                installmentType: formData.installmentPlan.installmentType,
+                planYears: formData.installmentPlan.planYears,
+                planStartDate: formData.installmentPlan.planStartDate,
                 totalInstallments,
                 paidInstallments,
                 pendingInstallments,
@@ -374,7 +388,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                     {/* WhatsApp with "same as phone" */}
                     <div className="mt-3">
                         <div className="flex items-center gap-2 mb-2">
-                            <input
+                            <TextField
                                 type="checkbox"
                                 id="whatsappSameAsPhone"
                                 checked={formData.owner.whatsapp === formData.owner.phone && formData.owner.phone !== ''}
@@ -509,7 +523,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                                         <TextField
                                             label="Corner Premium (%)"
                                             name="cornerCharges"
-                                            value={formData.cornerCharges.toString()}
+                                            value={(formData.cornerCharges ?? 0).toString()}
                                             onChange={handleTextChange}
                                             type="number"
                                             placeholder="0"
@@ -537,7 +551,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                                         <TextField
                                             label="Park Face Premium (%)"
                                             name="parkFaceCharges"
-                                            value={formData.parkFaceCharges.toString()}
+                                            value={formData.parkFaceCharges ?? ''}
                                             onChange={handleTextChange}
                                             type="number"
                                             placeholder="0"
@@ -568,7 +582,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                         <Select
                             label="Installment Frequency"
                             name="installmentFrequency"
-                            value={formData.installmentFrequency}
+                            value={formData.installmentPlan.installmentType}
                             onChange={handleFrequencyChange}
                             options={FREQUENCY_OPTIONS}
                             placeholder=""
@@ -576,7 +590,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                         <TextField
                             label="Plan Duration (Years)"
                             name="planYears"
-                            value={formData.planYears.toString()}
+                            value={formData.installmentPlan.planYears.toString()}
                             onChange={handleTextChange}
                             type="number"
                             placeholder="1"
@@ -584,7 +598,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                         <TextField
                             label="Plan Start Date"
                             name="planStartDate"
-                            value={formData.planStartDate}
+                            value={formData.installmentPlan.planStartDate}
                             onChange={handleTextChange}
                             type="date"
                             required

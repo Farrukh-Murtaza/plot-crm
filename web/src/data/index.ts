@@ -1,14 +1,16 @@
-import type { OwnerDetail, PropertyData } from "../types";
+import { TITLES } from "../constants/contact";
+import type { PropertyStatus } from "../constants/property";
+import type { OwnerDetail, PropertyDetail } from "../types";
+import { addMonthsISO } from "../utils/installments";
 
 // Mock Data
-export const mockPlotDetail: PropertyData = {
+export const mockPlotDetail: PropertyDetail = {
     id: '1',
     number: '12',
-    size: 10,
+    size: '10',
     block: 'A',
     street: '2',
     status: 'sold',
-    price: 2500000,
     ratePerMarla: 250000,
     totalAmount: 2500000,
     isParkFace: true,
@@ -34,10 +36,12 @@ export const mockPlotDetail: PropertyData = {
         nominee: {
             name: 'Fatima Ahmad',
             title: 'Mrs.',
-            relation: 'D/O',
             cnic: '12345-6789012-4',
             phone: '+92 300 7654321',
-            email: 'fatima@example.com'
+            email: 'fatima@example.com',
+            address: 'okara bypass, multan',
+            relation: 'W/O',
+            relationName: 'Muhammad Khan'
         },
         joinDate: '2024-01-15'
     },
@@ -138,7 +142,9 @@ export const mockPlotDetail: PropertyData = {
     installmentPlan: {
         totalInstallments: 10,
         installmentAmount: 10,
-
+        installmentType: "monthly",
+        planYears: 0,
+        planStartDate: "",
         paidInstallments: 3,
         pendingInstallments: 7,
         nextDueDate: '2024-07-01',
@@ -191,17 +197,12 @@ export const mockPlotDetail: PropertyData = {
         }
     ],
     downPayment: 0,
-    installmentFrequency: "monthly",
-    planYears: 0,
-    planStartDate: ""
+
 };
-
-
-const TITLE_PREFIXES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'Prof.'];
 
 /** Splits a "Mr. Ahmad Khan"-style string into { title, name }. */
 const splitTitle = (raw: string): { title: OwnerDetail['title']; name: string } => {
-    const prefix = TITLE_PREFIXES.find((t) => raw.startsWith(t + ' '));
+    const prefix = TITLES.find((t) => raw.startsWith(t + ' '));
     return prefix
         ? { title: prefix as OwnerDetail['title'], name: raw.slice(prefix.length + 1) }
         : { title: 'Mr.', name: raw };
@@ -224,20 +225,13 @@ const makeOwner = (rawName: string, phone: string, email: string): OwnerDetail =
         nominee: null,
     };
 };
-
-const addMonthsISO = (iso: string, months: number): string => {
-    const d = new Date(iso);
-    d.setMonth(d.getMonth() + months);
-    return d.toISOString().slice(0, 10);
-};
-
 interface BookedInput {
     id: string;
     number: string;
     size: number;
     block: string;
     street: string;
-    status: PropertyData['status'];
+    status: PropertyStatus;
     price: number;
     ownerName: string;
     phone: string;
@@ -249,7 +243,7 @@ interface BookedInput {
 
 /** Builds a booked/reserved/pending property, synthesizing a 3-year monthly installment plan
  *  from totalPaid/pendingAmount since the old mock data didn't track individual installments. */
-const makeBookedProperty = (input: BookedInput): PropertyData => {
+const makeBookedProperty = (input: BookedInput): PropertyDetail => {
     const planYears = 3;
     const totalInstallments = planYears * 12;
     const installmentAmount = Math.round(input.price / totalInstallments);
@@ -263,11 +257,10 @@ const makeBookedProperty = (input: BookedInput): PropertyData => {
     return {
         id: input.id,
         number: input.number,
-        size: input.size,
+        size: input.size.toString(),
         block: input.block,
         street: input.street,
         status: input.status,
-        price: input.price,
         ratePerMarla: Math.round(input.price / input.size),
         totalAmount: input.price,
         isParkFace: false,
@@ -281,10 +274,12 @@ const makeBookedProperty = (input: BookedInput): PropertyData => {
         totalPaid: input.totalPaid,
         pendingAmount: input.pendingAmount,
         downPayment: 0,
-        installmentFrequency: 'monthly',
-        planYears,
-        planStartDate: input.bookingDate,
+
+
         installmentPlan: {
+            planStartDate: input.bookingDate,
+            planYears,
+            installmentType: 'monthly',
             totalInstallments,
             paidInstallments,
             pendingInstallments,
@@ -305,14 +300,13 @@ const makeAvailableProperty = (input: {
     block: string;
     street: string;
     price: number;
-}): PropertyData => ({
+}): PropertyDetail => ({
     id: input.id,
     number: input.number,
-    size: input.size,
+    size: input.size.toString(),
     block: input.block,
     street: input.street,
     status: 'available',
-    price: input.price,
     ratePerMarla: Math.round(input.price / input.size),
     totalAmount: input.price,
     isParkFace: false,
@@ -320,16 +314,16 @@ const makeAvailableProperty = (input: {
     isCorner: false,
     cornerCharges: 0,
     dimensions: { width: 0, length: 0 },
-    owner: undefined,
+    owner: makeOwner('Available', '', ''),
     payments: [],
     bookingDate: '',
     totalPaid: 0,
     pendingAmount: input.price,
     downPayment: 0,
-    installmentFrequency: 'monthly',
-    planYears: 0,
-    planStartDate: '',
     installmentPlan: {
+        installmentType: 'monthly',
+        planYears: 0,
+        planStartDate: '',
         totalInstallments: 0,
         paidInstallments: 0,
         pendingInstallments: 0,
@@ -341,7 +335,7 @@ const makeAvailableProperty = (input: {
 
 // ---------- Mock data ----------
 
-export const mockProperties: PropertyData[] = [
+export const mockProperties: PropertyDetail[] = [
     makeAvailableProperty({ id: '1', number: '1', size: 10, block: 'A', street: '1', price: 2500000 }),
     makeBookedProperty({
         id: '2', number: '2', size: 10, block: 'A', street: '1', status: 'sold', price: 2800000,

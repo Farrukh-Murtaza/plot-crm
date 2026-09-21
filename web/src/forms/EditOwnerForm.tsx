@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { Save, Plus, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { CNICTextField, PhoneTextField, Select, Textarea, TextField } from '../components/ui';
-import type { EditOwnerFormData, OwnerDetail } from '../types';
-
-
+import type { OwnerDetail } from '../types';
+import { OCCUPATIONS, RELATIONS, TITLES } from '../constants/contact';
 
 interface EditOwnerFormProps {
     initialData: OwnerDetail;
@@ -13,26 +12,6 @@ interface EditOwnerFormProps {
     isLoading?: boolean;
 }
 
-const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'Prof.'];
-const RELATIONS = ['S/O', 'D/O', 'W/O', 'H/O', 'B/O'];
-const OCCUPATIONS = [
-    'Business Owner',
-    'Salaried Professional',
-    'Government Employee',
-    'Private Employee',
-    'Self Employed',
-    'Student',
-    'Retired',
-    'Housewife',
-    'Farmer',
-    'Doctor',
-    'Engineer',
-    'Teacher',
-    'Lawyer',
-    'Architect',
-    'Real Estate Agent',
-    'Other'
-];
 
 export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
     initialData,
@@ -40,7 +19,7 @@ export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
     onCancel,
     isLoading = false,
 }) => {
-    const [formData, setFormData] = useState<EditOwnerFormData>(initialData);
+    const [formData, setFormData] = useState(initialData);
     const [showNominee, setShowNominee] = useState(!!initialData.nominee);
     const [customOccupation, setCustomOccupation] = useState(
         initialData.customOccupation || ''
@@ -49,6 +28,7 @@ export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
     const handleChange = (
         e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
     ) => {
+        console.log(e.target.value)
         const { name, value } = e.target;
         setFormData(prev => ({
             ...prev,
@@ -78,7 +58,7 @@ export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
     };
 
     const handleAddNominee = () => {
-        setFormData(prev => ({
+        setFormData((prev) => ({
             ...prev,
             nominee: {
                 name: '',
@@ -87,7 +67,9 @@ export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
                 cnic: '',
                 phone: '',
                 email: '',
-                percentage: 100
+                percentage: 100,
+                address: '',
+                relationName: ''
             }
         }));
         setShowNominee(true);
@@ -316,7 +298,7 @@ export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
                             <TextField
                                 name='Relation with Nominee'
                                 label={`${formData.nominee.relation} Name`}
-                                value={formData.nominee.relation || ''}
+                                value={formData.nominee.relationName || ''}
                                 onChange={handleChange}
                                 placeholder={`Enter ${formData.nominee.relation} name`}
                             />
