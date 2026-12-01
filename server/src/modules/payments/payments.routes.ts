@@ -6,7 +6,7 @@ import { dateSchema, moneySchema } from '../../lib/money.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { confirmPayment, getReceipt, recordPayment } from './payments.service.js';
 
-export const PAYMENT_TYPES = ['installment', 'booking', 'full_payment', 'penalty', 'transfer_fee', 'other'] as const;
+export const PAYMENT_TYPES = ['installment', 'booking', 'full_payment', 'penalty', 'transfer_fee', 'maintenance', 'other'] as const;
 export const PAYMENT_METHODS = ['cash', 'bank_transfer', 'cheque', 'online'] as const;
 
 /** Mirrors the web app's NewPayment type. */

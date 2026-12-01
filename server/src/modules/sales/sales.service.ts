@@ -321,7 +321,8 @@ export async function cancelSale(propertyId: string, input: CancelInput, userId:
         });
 
         // Every payment of this sale (including earlier owners' before a transfer) stops counting.
-        await tx.payment.updateMany({ where: { propertyId, cancellationId: null }, data: { cancellationId: cancellation.id } });
+        // (Monthly dues payments stay: dues belong to the plot, not to the sale.)
+        await tx.payment.updateMany({ where: { propertyId, cancellationId: null, type: { not: 'maintenance' } }, data: { cancellationId: cancellation.id } });
 
         if (paid.gt(0)) {
             const entry = await postJournalEntry(tx, {

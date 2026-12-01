@@ -162,7 +162,8 @@ export async function postJournalEntry(tx: Tx, input: JournalEntryInput) {
 export async function reverseJournalEntry(
     tx: Tx,
     entryId: string,
-    opts: { date: Date; reason: string; createdBy?: string | null },
+    /** allowAutomatic: for the module that owns an automatic entry (e.g. undoing a dues run). */
+    opts: { date: Date; reason: string; createdBy?: string | null; allowAutomatic?: boolean },
 ) {
     const original = await tx.journalEntry.findUnique({
         where: { id: entryId },
@@ -171,7 +172,7 @@ export async function reverseJournalEntry(
     if (!original) throw notFound('Journal entry');
     if (original.status === 'REVERSED') throw conflict(`${formatEntryNo(original.entryNo)} has already been reversed`);
     if (original.sourceType === 'REVERSAL') throw conflict('A reversal entry cannot itself be reversed; post a new entry instead');
-    if (!REVERSIBLE_SOURCES.includes(original.sourceType)) {
+    if (!opts.allowAutomatic && !REVERSIBLE_SOURCES.includes(original.sourceType)) {
         throw conflict(`${formatEntryNo(original.entryNo)} was posted automatically (${original.sourceType.toLowerCase()}); correct it from the payment, sale or transfer it came from`);
     }
     if (opts.date < original.date) throw unprocessable('The reversal date cannot be before the original entry date');

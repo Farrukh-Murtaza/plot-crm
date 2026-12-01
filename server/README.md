@@ -144,6 +144,15 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET/POST | `/api/fiscal-periods` | accounts:read / periods:manage | No overlaps |
 | POST | `/api/fiscal-periods/:id/close` · `/reopen` | periods:manage | Nothing can be posted into a closed period |
 | GET/PUT | `/api/settings` | properties:read / settings:manage | Company details and booking defaults |
+| GET/POST/PATCH/DELETE | `/api/projects[/:id]` | properties:read / projects:write | Phases and development works, with plots, budget, spent and paid |
+| POST/DELETE | `/api/projects/:id/properties` | projects:write | `{ propertyIds }` or `{ block }` into a phase |
+| GET/POST/PATCH | `/api/vendors[/:id]` | accounts:read / expenses:write | With billed, paid and outstanding |
+| GET/POST | `/api/bills?vendorId=&projectId=&status=unpaid\|paid&from=&to=&q=` | accounts:read / expenses:write | `payNow` to settle at once; otherwise owed to the vendor |
+| POST | `/api/bills/:id/payments` | expenses:write | Pay all or part of a bill |
+| GET | `/api/dues/preview?period=YYYY-MM` | payments:read | Plots and total before billing |
+| GET/POST | `/api/dues/runs` | payments:read / billing:write | Bill a month to every owned plot (rate per marla in settings) |
+| POST | `/api/dues/runs/:id/undo` | billing:write | Latest month only, before any dues are collected |
+| GET | `/api/dues/outstanding[?all=true]` · `/api/dues/plots/:id` | payments:read | Dues are paid with a `maintenance` payment; oldest month first |
 
 **Customer portal** (`/api/me`, CUSTOMER only, own data only)
 
@@ -190,4 +199,7 @@ Pricing works the same way as the web form, but **the server always computes it*
    On transfer, the seller's advance balance for the plot moves to the buyer.
    On cancellation, it is cleared: Dr 2110, Cr cash/bank for the refund, Cr 4900 Other Income for the deduction.
    The sale's payments keep their records but get a `cancellationId` and stop counting towards the plot.
+   Monthly dues are billed Dr 1220 Member Dues Receivable / Cr 4300 when a month is run, and a
+   `maintenance` payment clears the receivable. Bills: Dr the expense (or 1320 for capital work) /
+   Cr cash/bank if paid now, else Cr 2210 Contractor Payables until paid.
 6. **Use `.gt(0)` / `.lt(0)` on Decimals, never `isPositive()`.** decimal.js treats 0 as positive.

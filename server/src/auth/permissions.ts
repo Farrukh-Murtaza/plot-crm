@@ -23,6 +23,9 @@ export const PERMISSIONS = [
     'journal:read',
     'journal:write', // manual vouchers, reversals
     'periods:manage', // open / close fiscal periods (locks posting)
+    'projects:write', // society phases and development works
+    'expenses:write', // vendors, bills, paying bills
+    'billing:write', // run monthly dues billing
     'reports:read',
 
     'portal:self', // customer portal: own plots, payments and receipts only
@@ -45,6 +48,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'journal:read',
         'journal:write',
         'reports:read',
+        'expenses:write',
+        'billing:write',
     ],
 
     /** Only their own plots, payments and payment slips. */

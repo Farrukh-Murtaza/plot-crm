@@ -17,6 +17,8 @@ const SettingsBody = z.object({
     defaultInstallmentType: z.enum(['monthly', 'quarterly', 'semiannual', 'yearly']),
     defaultPlanYears: z.number().int().min(0).max(30),
     receiptPrefix: z.string().trim().max(10).default(''),
+    duesRatePerMarla: moneySchema.default('0'),
+    duesDueDay: z.number().int().min(1).max(28).default(10),
 });
 
 const DEFAULTS = {
