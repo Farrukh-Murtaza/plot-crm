@@ -1,0 +1,30 @@
+import { existsSync } from 'node:fs';
+import { z } from 'zod';
+
+if (existsSync('.env')) process.loadEnvFile('.env');
+
+const EnvSchema = z.object({
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    PORT: z.coerce.number().int().positive().default(4000),
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (see .env.example)'),
+    CORS_ORIGIN: z.string().default('http://localhost:5173'),
+    /** Set when running behind a reverse proxy (nginx, Railway…) so client IPs are correct. */
+    TRUST_PROXY: z.stringbool().default(false),
+
+    /** Signs access tokens. Generate with: openssl rand -base64 48 */
+    JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (openssl rand -base64 48)'),
+    ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+    /** Refresh token lifetime with "remember me"; without it, 1 day. */
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    /** Login / password-reset attempts allowed per IP per 15 minutes. */
+    AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
+});
+
+const parsed = EnvSchema.safeParse(process.env);
+if (!parsed.success) {
+    console.error('Invalid environment variables:\n' + z.prettifyError(parsed.error));
+    process.exit(1);
+}
+
+export const env = parsed.data;
+export const isProduction = env.NODE_ENV === 'production';

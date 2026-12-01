@@ -1,0 +1,308 @@
+###############################################################################
+# Plot CRM API: try-it-out script
+#
+# 1. Install the VS Code extension "REST Client" (by Huachao Mao).
+# 2. Make sure the API is running:  cd server && npm run dev
+# 3. Click "Send Request" above each request, top to bottom.
+# 4. Keep Prisma Studio open (npm run db:studio → http://localhost:5555) and
+#    refresh it after each request to see the rows that were created.
+#
+# Responses from earlier requests are reused by name, e.g. {{login.response.body.accessToken}}.
+###############################################################################
+
+@api = http://localhost:4000/api
+
+# Change @adminPassword after step 2.
+@adminEmail = admin@plotcrm.local
+@adminPassword = ChangeMe123
+
+@token = {{login.response.body.accessToken}}
+
+
+### 0. Health check (no login needed)
+GET {{api}}/health
+
+
+### 0b. Without a token, every data route says 401
+GET {{api}}/properties
+
+
+###############################################################################
+# LOGIN
+###############################################################################
+
+### 1. Log in as admin
+# @name login
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "{{adminEmail}}",
+  "password": "{{adminPassword}}",
+  "rememberMe": true
+}
+
+
+### 2. First login only: change the placeholder password.
+# The response has "mustChangePassword": true until you do this.
+# After it succeeds: set @adminPassword (top of file) to the new password and re-run step 1.
+POST {{api}}/auth/change-password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "ChangeMe123",
+  "newPassword": "MyNewPass2026"
+}
+
+
+### 3. Who am I? (role + permissions)
+GET {{api}}/auth/me
+Authorization: Bearer {{token}}
+
+
+### 4. Get a fresh access token using the refresh cookie (tokens last 15 minutes)
+POST {{api}}/auth/refresh
+
+
+###############################################################################
+# PLOTS & CUSTOMERS
+###############################################################################
+
+### 5. List plots (try ?status=available, ?size=5, ?isCorner=true, ?q=39)
+GET {{api}}/properties?pageSize=10
+Authorization: Bearer {{token}}
+
+
+### 6. Find plot 39 (a 5 marla plot), used for the sale below
+# @name plot
+GET {{api}}/properties?q=39
+Authorization: Bearer {{token}}
+
+
+### 7. Create a customer  → Studio: table "Person"
+# @name customer
+POST {{api}}/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Mr.",
+  "name": "Ali Raza",
+  "cnic": "35202-{{$randomInt 1000000 9999999}}-1",
+  "fatherHusband": "father",
+  "fatherHusbandName": "Muhammad Raza",
+  "address": "House 12, Okara",
+  "phone": "0300-1234567",
+  "whatsapp": "0300-1234567",
+  "occupation": "Business Owner"
+}
+
+
+### 8. Search customers
+GET {{api}}/customers?q=ali
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# SALE: watch these tables in Studio afterwards:
+#   PropertyOwnership, PropertyNominee, PropertyFinancials, InstallmentPlan,
+#   Payment, JournalEntry, JournalLine, and Property.status → "reserved"
+###############################################################################
+
+### 9. Sell plot 39 to the customer (5 marla × 100,000 = 500,000; 100,000 down; 2-year monthly plan)
+# Only works once per plot: to sell another plot, change step 6's ?q= number and re-run it.
+POST {{api}}/properties/{{plot.response.body.$.items[0].id}}/sale
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "buyer": { "personId": "{{customer.response.body.id}}" },
+  "nominee": {
+    "nominee": {
+      "person": {
+        "title": "Ms.",
+        "name": "Sara Raza",
+        "cnic": "35202-{{$randomInt 1000000 9999999}}-2",
+        "fatherHusband": "father",
+        "fatherHusbandName": "Ali Raza",
+        "address": "House 12, Okara",
+        "phone": "0300-7654321",
+        "whatsapp": "0300-7654321",
+        "occupation": "Student"
+      }
+    },
+    "relation": "D/O",
+    "relationName": "Ali Raza"
+  },
+  "bookingDate": "2026-12-01",
+  "terms": {
+    "ratePerMarla": 100000,
+    "cornerCharges": 0,
+    "parkFaceCharges": 0,
+    "downPayment": 100000,
+    "installmentType": "monthly",
+    "planYears": 2,
+    "planStartDate": "2026-12-01"
+  },
+  "downPaymentReceipt": { "receiptNo": "RCPT-{{$randomInt 10000 99999}}", "method": "cash" }
+}
+
+
+### 10. Plot detail: owner, nominee, payments, and "summary" with the 24-installment schedule
+GET {{api}}/properties/{{plot.response.body.$.items[0].id}}
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# PAYMENTS & ACCOUNTING
+###############################################################################
+
+### 11. Record the first installment (posts Dr Cash / Cr Customer Advances)
+# @name payment
+POST {{api}}/properties/{{plot.response.body.$.items[0].id}}/payments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "date": "2027-01-01",
+  "description": "Installment 1",
+  "receiptNo": "RCPT-{{$randomInt 10000 99999}}",
+  "amount": 16667,
+  "type": "installment",
+  "status": "paid",
+  "method": "cash"
+}
+
+
+### 12. Payment slip / receipt data
+GET {{api}}/payments/{{payment.response.body.id}}/receipt
+Authorization: Bearer {{token}}
+
+
+### 13. Journal entries created so far (newest first)
+GET {{api}}/journal-entries
+Authorization: Bearer {{token}}
+
+
+### 14. Trial balance: debits must equal credits ("isBalanced": true)
+GET {{api}}/reports/trial-balance
+Authorization: Bearer {{token}}
+
+
+### 15. Chart of accounts as a tree
+GET {{api}}/accounts
+Authorization: Bearer {{token}}
+
+
+### 16. Try an unbalanced voucher: the server refuses it (422)
+# Debits 1110 Cash in Hand and credits 1121 Bank from step 16b's flat list. Run 16b first.
+POST {{api}}/journal-entries
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "date": "2026-12-01",
+  "description": "This should fail",
+  "lines": [
+    { "accountId": "{{accounts.response.body.$[2].id}}", "debit": 100 },
+    { "accountId": "{{accounts.response.body.$[4].id}}", "credit": 90 }
+  ]
+}
+
+
+### 16b. Flat account list (run this before 16)
+# @name accounts
+GET {{api}}/accounts?view=flat
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# USERS & ROLES
+###############################################################################
+
+### 17. Create an accountant login (response shows a one-time temporary password)
+POST {{api}}/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Accountant",
+  "email": "accountant@plotcrm.local",
+  "role": "ACCOUNTANT"
+}
+
+
+### 18. Give the customer a portal login (they sign in with their phone)
+POST {{api}}/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Ali Raza",
+  "phone": "0300-1234567",
+  "role": "CUSTOMER",
+  "personId": "{{customer.response.body.id}}",
+  "password": "Customer123"
+}
+
+
+### 19. List users
+GET {{api}}/users
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# CUSTOMER PORTAL: log in as the customer
+###############################################################################
+
+### 20. Customer login (with phone number)
+# @name customerLogin
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "0300-1234567",
+  "password": "Customer123"
+}
+
+
+### 21. Customer: my plots with balance summary
+GET {{api}}/me/properties
+Authorization: Bearer {{customerLogin.response.body.accessToken}}
+
+
+### 22. Customer: my payments (and which receipts I can open)
+GET {{api}}/me/payments
+Authorization: Bearer {{customerLogin.response.body.accessToken}}
+
+
+### 23. Customer trying a staff route → 403 Forbidden
+GET {{api}}/properties
+Authorization: Bearer {{customerLogin.response.body.accessToken}}
+
+
+###############################################################################
+# FORGOT PASSWORD: the 6-digit code is printed in the terminal running `npm run dev`
+###############################################################################
+
+### 24. Request a code
+POST {{api}}/auth/forgot-password
+Content-Type: application/json
+
+{ "email": "accountant@plotcrm.local" }
+
+
+### 25. Verify the code (paste it from the server terminal)
+# @name otp
+POST {{api}}/auth/verify-otp
+Content-Type: application/json
+
+{ "email": "accountant@plotcrm.local", "otp": "123456" }
+
+
+### 26. Set a new password with the reset token
+POST {{api}}/auth/reset-password
+Content-Type: application/json
+
+{ "resetToken": "{{otp.response.body.resetToken}}", "newPassword": "Account2026" }

@@ -1,0 +1,570 @@
+// Plot CRM database schema.
+//
+// Conventions
+// - Money is Decimal(14,2) (never Float). It reaches the API as a string, e.g. "125000.00".
+// - Calendar dates (booking date, payment date, entry date) are @db.Date.
+// - Values that can be derived (total paid, pending amount, next installment)
+//   are NOT stored; they are computed from payments / the ledger.
+// - Accounting rules that the database itself enforces (see the init migration):
+//     * a journal line is either a debit or a credit, never both, never negative
+//     * every journal entry balances (debits = credits) when the transaction commits
+//     * journal lines can't be updated or deleted; mistakes are fixed by reversal
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * ENUMS
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
+
+// Lowercase values match the web app's existing string unions.
+enum PropertyStatus {
+  available
+  sold
+  reserved
+  pending
+}
+
+enum CustomerStatus {
+  active
+  inactive
+}
+
+enum FatherHusband {
+  father
+  husband
+}
+
+enum PaymentType {
+  installment
+  booking
+  full_payment
+  penalty
+  transfer_fee
+  other
+}
+
+enum PaymentStatus {
+  paid
+  pending
+  overdue
+}
+
+enum PaymentMethod {
+  cash
+  bank_transfer
+  cheque
+  online
+}
+
+enum InstallmentType {
+  monthly
+  quarterly
+  semiannual
+  yearly
+}
+
+enum ProjectKind {
+  PHASE // a phase / block of the society, e.g. "Phase 1"
+  DEVELOPMENT_WORK // roads, sewerage, landscaping, electrification…
+}
+
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum BalanceSide {
+  DEBIT
+  CREDIT
+}
+
+enum JournalSource {
+  MANUAL // journal voucher entered by an accountant
+  OPENING // opening balances
+  PAYMENT // customer payment / receipt
+  BILLING // monthly development / maintenance charges
+  TRANSFER // property transfer fee
+  DEVELOPMENT // contractor bills, development work
+  REVERSAL // reversal of another entry
+}
+
+enum JournalStatus {
+  POSTED
+  REVERSED
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+}
+
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * PEOPLE & PROPERTY
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
+
+/// A real person. Owners, nominees, buyers and sellers are all People;
+/// their role comes from relationships, never from duplicate records.
+model Person {
+  id                String         @id @default(cuid())
+  title             String // Mr. / Mrs. / Ms. / … (validated in the API)
+  name              String
+  cnic              String         @unique
+  fatherHusband     FatherHusband
+  fatherHusbandName String
+  email             String?
+  address           String
+  phone             String
+  whatsapp          String
+  occupation        String
+  customOccupation  String?
+  status            CustomerStatus @default(active)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  ownerships        PropertyOwnership[]
+  nomineesAppointed PropertyNominee[]   @relation("NomineeOwner")
+  nomineeFor        PropertyNominee[]   @relation("NomineePerson")
+  payments          Payment[]
+  journalLines      JournalLine[]
+  transfersOut      PropertyTransfer[]  @relation("TransferFrom")
+  transfersIn       PropertyTransfer[]  @relation("TransferTo")
+  user              User?
+
+  @@index([name])
+  @@map("people")
+}
+
+/// A phase of the society, or a development work (road, park…) inside a phase.
+/// Used as a reporting dimension on journal lines: cost and profit per phase/work.
+model Project {
+  id          String        @id @default(cuid())
+  name        String        @unique
+  kind        ProjectKind
+  status      ProjectStatus @default(ACTIVE)
+  description String?
+  budget      Decimal?      @db.Decimal(14, 2)
+  startDate   DateTime?     @db.Date
+  endDate     DateTime?     @db.Date
+  parentId    String?
+  parent      Project?      @relation("ProjectTree", fields: [parentId], references: [id])
+  children    Project[]     @relation("ProjectTree")
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  properties   Property[]
+  journalLines JournalLine[]
+
+  @@index([parentId])
+  @@map("projects")
+}
+
+model Property {
+  id          String         @id @default(cuid())
+  number      String
+  block       String
+  street      String
+  size        String // e.g. "5 Marla", "1 Kanal"
+  widthFt     Decimal        @db.Decimal(8, 2)
+  lengthFt    Decimal        @db.Decimal(8, 2)
+  isParkFace  Boolean        @default(false)
+  isCorner    Boolean        @default(false)
+  isFortyFeet Boolean        @default(false) // faces a 40-ft road
+  status      PropertyStatus @default(available)
+  projectId   String?
+  project     Project?       @relation(fields: [projectId], references: [id])
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  ownerships      PropertyOwnership[]
+  nominees        PropertyNominee[]
+  financials      PropertyFinancials?
+  installmentPlan InstallmentPlan?
+  payments        Payment[]
+  documents       Document[]
+  notes           Note[]
+  journalLines    JournalLine[]
+  transfers       PropertyTransfer[]
+
+  @@unique([block, number])
+  @@index([status])
+  @@map("properties")
+}
+
+/// Person ↔ Property ownership. On a transfer the old row gets `endedAt`
+/// and a new row is created for the buyer, so the full ownership history is kept.
+model PropertyOwnership {
+  id           String    @id @default(cuid())
+  propertyId   String
+  property     Property  @relation(fields: [propertyId], references: [id])
+  personId     String
+  person       Person    @relation(fields: [personId], references: [id])
+  registeredAt DateTime  @db.Date
+  endedAt      DateTime? @db.Date // null = current owner
+  createdAt    DateTime  @default(now())
+
+  @@index([propertyId])
+  @@index([personId])
+  @@map("property_ownerships")
+}
+
+model PropertyNominee {
+  id                  String   @id @default(cuid())
+  propertyId          String
+  property            Property @relation(fields: [propertyId], references: [id])
+  ownerPersonId       String
+  owner               Person   @relation("NomineeOwner", fields: [ownerPersonId], references: [id])
+  nomineePersonId     String
+  nominee             Person   @relation("NomineePerson", fields: [nomineePersonId], references: [id])
+  nomineeRelation     String // S/O, D/O, W/O, H/O, B/O
+  nomineeRelationName String
+  createdAt           DateTime @default(now())
+
+  @@index([propertyId])
+  @@map("property_nominees")
+}
+
+/// The agreed price of a sold/booked plot. Paid and pending amounts are derived.
+model PropertyFinancials {
+  id              String    @id @default(cuid())
+  propertyId      String    @unique
+  property        Property  @relation(fields: [propertyId], references: [id])
+  ratePerMarla    Decimal   @db.Decimal(14, 2)
+  /// size × ratePerMarla × (1 + corner% + parkFace%), computed by the server
+  totalAmount     Decimal   @db.Decimal(14, 2)
+  downPayment     Decimal   @db.Decimal(14, 2)
+  /// percent added to the rate per marla, e.g. 10 = +10%
+  parkFaceCharges Decimal   @default(0) @db.Decimal(14, 2)
+  /// percent added to the rate per marla
+  cornerCharges   Decimal   @default(0) @db.Decimal(14, 2)
+  bookingDate     DateTime? @db.Date
+  possessionDate  DateTime? @db.Date
+  updatedAt       DateTime  @updatedAt
+
+  @@map("property_financials")
+}
+
+/// Paid/pending installments and the next due date are derived from payments.
+model InstallmentPlan {
+  id                String          @id @default(cuid())
+  propertyId        String          @unique
+  property          Property        @relation(fields: [propertyId], references: [id])
+  installmentType   InstallmentType
+  planYears         Int
+  planStartDate     DateTime        @db.Date
+  totalInstallments Int
+  installmentAmount Decimal         @db.Decimal(14, 2)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@map("installment_plans")
+}
+
+/// A receipt from a customer. When status is `paid` it is posted to the
+/// ledger and `journalEntryId` points at that entry.
+model Payment {
+  id             String        @id @default(cuid())
+  propertyId     String
+  property       Property      @relation(fields: [propertyId], references: [id])
+  personId       String? // who paid (normally the current owner)
+  person         Person?       @relation(fields: [personId], references: [id])
+  date           DateTime      @db.Date
+  description    String
+  receiptNo      String        @unique
+  amount         Decimal       @db.Decimal(14, 2)
+  type           PaymentType
+  status         PaymentStatus
+  method         PaymentMethod
+  notes          String?
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  recordedById   String?
+  recordedBy     User?         @relation(fields: [recordedById], references: [id])
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  transfer PropertyTransfer?
+
+  @@index([propertyId, date])
+  @@map("payments")
+}
+
+/// Resale of a plot from one owner to another (history of every transfer).
+model PropertyTransfer {
+  id           String   @id @default(cuid())
+  propertyId   String
+  property     Property @relation(fields: [propertyId], references: [id])
+  fromPersonId String
+  fromPerson   Person   @relation("TransferFrom", fields: [fromPersonId], references: [id])
+  toPersonId   String
+  toPerson     Person   @relation("TransferTo", fields: [toPersonId], references: [id])
+  transferDate DateTime @db.Date
+  fee          Decimal  @default(0) @db.Decimal(14, 2)
+  feePaymentId String?  @unique
+  feePayment   Payment? @relation(fields: [feePaymentId], references: [id])
+  notes        String?
+  createdById  String?
+  createdBy    User?    @relation(fields: [createdById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@index([propertyId])
+  @@map("property_transfers")
+}
+
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * AUTH & USERS
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
+
+enum UserRole {
+  ADMIN
+  ACCOUNTANT
+  CUSTOMER
+}
+
+enum OtpChannel {
+  email
+  whatsapp
+}
+
+/// A login. Staff users (ADMIN, ACCOUNTANT) have no person; a CUSTOMER user
+/// is linked to the Person who owns plots, and only sees that person's plots.
+model User {
+  id                  String    @id @default(cuid())
+  name                String
+  email               String?   @unique
+  phone               String?   @unique // normalised: digits only, e.g. 923001234567
+  passwordHash        String
+  role                UserRole
+  personId            String?   @unique
+  person              Person?   @relation(fields: [personId], references: [id])
+  isActive            Boolean   @default(true)
+  mustChangePassword  Boolean   @default(false)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  refreshTokens     RefreshToken[]
+  passwordResets    PasswordReset[]
+  paymentsRecorded  Payment[]
+  transfersRecorded PropertyTransfer[]
+
+  @@map("users")
+}
+
+/// Refresh tokens are stored hashed. Rotated on every use; reuse of a rotated
+/// token revokes the user's whole session family (token theft detection).
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String?
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+/// Forgot-password flow: OTP (hashed) → verified → one-time reset token (hashed).
+model PasswordReset {
+  id             String     @id @default(cuid())
+  userId         String
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel        OtpChannel
+  otpHash        String
+  attempts       Int        @default(0)
+  expiresAt      DateTime
+  verifiedAt     DateTime?
+  resetTokenHash String?    @unique
+  usedAt         DateTime?
+  createdAt      DateTime   @default(now())
+
+  @@index([userId])
+  @@map("password_resets")
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  name       String
+  type       String
+  url        String
+  uploadedAt DateTime @default(now())
+
+  @@index([propertyId])
+  @@map("documents")
+}
+
+model Note {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  content    String
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId])
+  @@map("notes")
+}
+
+/// Single-row table (id = 1) for company-wide settings.
+model Settings {
+  id                     Int             @id @default(1)
+  companyName            String
+  companyPhone           String
+  companyEmail           String
+  companyAddress         String
+  defaultRatePerMarla    Decimal         @db.Decimal(14, 2)
+  defaultCornerPremium   Decimal         @db.Decimal(14, 2)
+  defaultParkFacePremium Decimal         @db.Decimal(14, 2)
+  defaultInstallmentType InstallmentType @default(monthly)
+  defaultPlanYears       Int             @default(3)
+  receiptPrefix          String          @default("RCPT-")
+  updatedAt              DateTime        @updatedAt
+
+  @@map("settings")
+}
+
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * ACCOUNTING
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
+
+/// Chart of accounts, as a tree. Group accounts (isGroup) only summarise their
+/// children; entries are posted to leaf accounts only.
+/// System accounts are used by automatic posting rules and can't be deactivated.
+model Account {
+  id            String      @id @default(cuid())
+  code          String      @unique
+  name          String
+  type          AccountType
+  normalBalance BalanceSide
+  isGroup       Boolean     @default(false)
+  isSystem      Boolean     @default(false)
+  isActive      Boolean     @default(true)
+  description   String?
+  parentId      String?
+  parent        Account?    @relation("AccountTree", fields: [parentId], references: [id])
+  children      Account[]   @relation("AccountTree")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  lines JournalLine[]
+
+  @@index([parentId])
+  @@map("accounts")
+}
+
+/// A balanced set of debits and credits. Never edited or deleted once posted;
+/// a mistake is corrected by posting a reversal (reversalOfId → original).
+model JournalEntry {
+  id           String        @id @default(cuid())
+  entryNo      Int           @unique @default(autoincrement()) // shown as JV-000001
+  date         DateTime      @db.Date
+  description  String
+  reference    String? // receipt no., cheque no., bill no.…
+  sourceType   JournalSource
+  sourceId     String? // id of the payment / bill / transfer that created it
+  status       JournalStatus @default(POSTED)
+  reversalOfId String?       @unique
+  reversalOf   JournalEntry? @relation("Reversal", fields: [reversalOfId], references: [id])
+  reversedBy   JournalEntry? @relation("Reversal")
+  createdBy    String?
+  createdAt    DateTime      @default(now())
+
+  lines   JournalLine[]
+  payment Payment?
+
+  @@index([date])
+  @@index([sourceType, sourceId])
+  @@map("journal_entries")
+}
+
+/// One debit or credit. Optional dimensions (person, property, project) give
+/// customer statements, per-plot ledgers and phase-wise P&L without
+/// creating an account per customer.
+model JournalLine {
+  id         String       @id @default(cuid())
+  entryId    String
+  entry      JournalEntry @relation(fields: [entryId], references: [id])
+  lineNo     Int
+  accountId  String
+  account    Account      @relation(fields: [accountId], references: [id])
+  debit      Decimal      @default(0) @db.Decimal(14, 2)
+  credit     Decimal      @default(0) @db.Decimal(14, 2)
+  memo       String?
+  personId   String?
+  person     Person?      @relation(fields: [personId], references: [id])
+  propertyId String?
+  property   Property?    @relation(fields: [propertyId], references: [id])
+  projectId  String?
+  project    Project?     @relation(fields: [projectId], references: [id])
+
+  @@unique([entryId, lineNo])
+  @@index([accountId])
+  @@index([personId])
+  @@index([propertyId])
+  @@index([projectId])
+  @@map("journal_lines")
+}
+
+/// Accounting periods. Nothing can be posted into a CLOSED period.
+model FiscalPeriod {
+  id        String       @id @default(cuid())
+  name      String       @unique // e.g. "FY 2026-27" or "Jul 2026"
+  startDate DateTime     @db.Date
+  endDate   DateTime     @db.Date
+  status    PeriodStatus @default(OPEN)
+  closedAt  DateTime?
+
+  @@index([startDate, endDate])
+  @@map("fiscal_periods")
+}
