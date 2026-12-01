@@ -69,7 +69,7 @@ projectsRouter.get('/:id', requirePermission('properties:read'), async (req, res
         prisma.property.groupBy({ by: ['status'], where: { projectId: project.id }, _count: { _all: true } }),
         prisma.bill.findMany({
             where: { projectId: { in: ids } },
-            include: { vendor: { select: { id: true, name: true } }, account: { select: { code: true, name: true } }, payments: { select: { amount: true } }, project: { select: { id: true, name: true } } },
+            include: { vendor: { select: { id: true, name: true } }, account: { select: { id: true, code: true, name: true } }, payments: { orderBy: { date: 'asc' } }, project: { select: { id: true, name: true } }, createdBy: { select: { name: true } } },
             orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
             take: 200,
         }),
@@ -81,9 +81,10 @@ projectsRouter.get('/:id', requirePermission('properties:read'), async (req, res
         spent: ids.reduce((s, id) => s.plus(spent.get(id) ?? ZERO), ZERO),
         paid: ids.reduce((s, id) => s.plus(paid.get(id) ?? ZERO), ZERO),
         children: project.children.map((c) => ({ ...c, spent: spent.get(c.id) ?? ZERO, paid: paid.get(c.id) ?? ZERO })),
-        bills: bills.map(({ payments, ...b }) => {
-            const paidAmount = payments.reduce((s, p) => s.plus(p.amount), ZERO);
-            return { ...b, paidAmount, balance: b.amount.minus(paidAmount) };
+        bills: bills.map((b) => {
+            const paidAmount = b.payments.reduce((s, p) => s.plus(p.amount), ZERO);
+            const status = paidAmount.gte(b.amount) ? 'paid' : paidAmount.gt(0) ? 'partial' : 'unpaid';
+            return { ...b, paidAmount, balance: b.amount.minus(paidAmount), status };
         }),
     });
 });
