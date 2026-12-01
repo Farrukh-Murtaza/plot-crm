@@ -12,6 +12,7 @@ import { formatCurrency, formatDate } from '../../utils/helper';
 import { monthName } from '../../utils/accounting';
 import { plotName } from '../../utils/plot';
 import { PortalLayout } from './PortalLayout';
+import { SlipDownload } from './SlipDownload';
 
 const DUES_STYLE = { paid: 'text-success', partial: 'text-warning', unpaid: 'text-danger' } as const;
 const DUES_LABEL = { paid: 'Paid', partial: 'Part paid', unpaid: 'Unpaid' } as const;
@@ -113,6 +114,7 @@ export const MyPlotDetail = () => {
                                                                     <Printer size={14} />
                                                                 </Link>
                                                             )}
+                                                            {pay.canViewReceipt && <SlipDownload payment={pay} />}
                                                         </span>
                                                     </td>
                                                     <td className="px-3 py-2 text-right font-medium">{formatCurrency(num(pay.amount))}</td>

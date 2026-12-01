@@ -8,7 +8,7 @@ import { useSettings } from '../../data/settings';
 import { FullPageSpinner } from '../../auth/RequireAuth';
 import { Button } from '../../components/ui';
 import { PAYMENT_METHODS, PAYMENT_TYPES } from '../../constants/payment';
-import { formatCurrency, formatDate } from '../../utils/helper';
+import { formatCurrency, formatDate, formatDateTime } from '../../utils/helper';
 import { monthName } from '../../utils/accounting';
 
 const typeLabel = (t: string) => (t === 'transfer_fee' ? 'Transfer Fee' : PAYMENT_TYPES.find((x) => x.value === t)?.label ?? t);
@@ -198,7 +198,7 @@ export const StatementPage = ({ asCustomer = false }: { asCustomer?: boolean }) 
                 )}
 
                 <footer className="flex items-end justify-between gap-8 pt-6 text-xs text-neutral-600">
-                    <p>This statement is generated from the society's records on {new Date(s.generatedAt).toLocaleString('en-PK')}. Please report any difference within 15 days.</p>
+                    <p>This statement is generated from the society's records on {formatDateTime(s.generatedAt)}. Please report any difference within 15 days.</p>
                     <div className="w-48 shrink-0 border-t border-neutral-900 pt-1 text-center">Authorised signature &amp; stamp</div>
                 </footer>
             </article>

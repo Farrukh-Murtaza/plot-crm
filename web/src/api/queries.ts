@@ -204,6 +204,34 @@ export const useReceipt = (paymentId: string | undefined, asCustomer: boolean) =
         enabled: !!paymentId,
     });
 
+/* ------------------------------- payment slips ------------------------------ */
+
+/** Saves a blob as a file, e.g. a slip PDF fetched with the login token. */
+export const saveBlob = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+};
+
+export const slipFileName = (receiptNo: string) => `Payment-slip-${receiptNo.replace(/[^\w-]/g, '_')}.pdf`;
+
+/** Staff use /payments/:id/slip; a customer their own via /me. */
+export const downloadSlip = async (payment: { id: string; receiptNo: string }, asCustomer = false) =>
+    saveBlob(await api.blob(`${asCustomer ? '/me' : ''}/payments/${payment.id}/slip?download=1`), slipFileName(payment.receiptNo));
+
+/** Emails the slip; the server notes it on the plot. */
+export const useEmailSlip = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ paymentId, to }: { paymentId: string; propertyId: string; to?: string }) =>
+            api.post<{ to: string; delivered: 'smtp' | 'outbox'; file?: string }>(`/payments/${paymentId}/slip/email`, { to }),
+        onSuccess: (_r, { propertyId }) => qc.invalidateQueries({ queryKey: keys.property(propertyId) }),
+    });
+};
+
 /* -------------------------------- customers -------------------------------- */
 
 export interface CustomerRow extends Person {

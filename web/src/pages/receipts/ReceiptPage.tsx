@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { ArrowLeft, Printer } from 'lucide-react';
-import { useReceipt } from '../../api/queries';
+import { ArrowLeft, Download, Printer } from 'lucide-react';
+import { downloadSlip, useReceipt } from '../../api/queries';
 import { errorMessage } from '../../api/client';
 import { num } from '../../api/mappers';
 import { useSettings } from '../../data/settings';
@@ -9,7 +9,7 @@ import { FullPageSpinner } from '../../auth/RequireAuth';
 import { Button } from '../../components/ui';
 import { PAYMENT_METHODS, PAYMENT_TYPES } from '../../constants/payment';
 import { amountInWords } from '../../utils/amountInWords';
-import { formatCurrency, formatDate } from '../../utils/helper';
+import { formatCurrency, formatDate, formatDateTime } from '../../utils/helper';
 
 const typeLabel = (t: string) => (t === 'transfer_fee' ? 'Transfer Fee' : PAYMENT_TYPES.find((x) => x.value === t)?.label ?? t);
 const methodLabel = (m: string) => PAYMENT_METHODS.find((x) => x.value === m)?.label ?? m;
@@ -58,9 +58,12 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
                 <Button variant="secondary" onClick={() => (window.history.length > 1 ? window.history.back() : window.close())}>
                     <ArrowLeft size={16} className="mr-2" /> Back
                 </Button>
-                <Button onClick={() => window.print()}>
-                    <Printer size={16} className="mr-2" /> Print
-                </Button>
+                <div className="flex gap-2">
+                    <DownloadButton paymentId={r.payment.id} receiptNo={r.payment.receiptNo} asCustomer={asCustomer} />
+                    <Button onClick={() => window.print()}>
+                        <Printer size={16} className="mr-2" /> Print
+                    </Button>
+                </div>
             </div>
 
             <article className="mx-auto max-w-2xl bg-white p-8 text-sm text-neutral-900 shadow-sm print:max-w-none print:p-0 print:shadow-none">
@@ -138,12 +141,37 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
                     <div>
                         {r.recordedBy && <p>Received by: {r.recordedBy}</p>}
                         {r.voucherNo && <p>Voucher: {r.voucherNo}</p>}
-                        <p>Printed {new Date().toLocaleString('en-PK')}</p>
+                        <p>Printed {formatDateTime(new Date())}</p>
                     </div>
                     <div className="w-48 border-t border-neutral-900 pt-1 text-center">Authorised signature &amp; stamp</div>
                 </footer>
             </article>
         </div>
+    );
+};
+
+const DownloadButton = ({ paymentId, receiptNo, asCustomer }: { paymentId: string; receiptNo: string; asCustomer: boolean }) => {
+    const [busy, setBusy] = useState(false);
+    const [failed, setFailed] = useState<string | null>(null);
+    return (
+        <Button
+            variant="secondary"
+            loading={busy}
+            title={failed ?? undefined}
+            onClick={async () => {
+                setBusy(true);
+                setFailed(null);
+                try {
+                    await downloadSlip({ id: paymentId, receiptNo }, asCustomer);
+                } catch (err) {
+                    setFailed(errorMessage(err));
+                } finally {
+                    setBusy(false);
+                }
+            }}
+        >
+            <Download size={16} className="mr-2" /> {failed ? 'Try again' : 'Download PDF'}
+        </Button>
     );
 };
 

@@ -20,7 +20,7 @@ import {
 import { toPersonInput } from '../../../api/mappers';
 import type { BookingInput, CancelInput, SaleTerms, TransferInput } from '../../../api/types';
 import type { DocumentType } from '../../../constants/document';
-import type { Document, NewPayment, OwnerEditData } from '../../../types/types';
+import type { Document, NewPayment, OwnerEditData, Payment } from '../../../types/types';
 import type { PaymentFilter } from '../../../constants/payment';
 import { nomineeToPerson } from '../../../utils/person';
 import { Button } from '../../../components/ui';
@@ -37,6 +37,7 @@ import { NotesSection } from './NotesSection';
 import { PropertyActionModals } from './PropertyActionModals';
 import { SaleHistoryCard } from './SaleHistoryCard';
 import { DuesCard } from './DuesCard';
+import { SlipModal } from './PaymentSection/SlipModal';
 import { monthName } from '../../../utils/accounting';
 
 type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote' | 'transfer' | 'cancelSale' | 'upload';
@@ -63,6 +64,7 @@ export const PropertyDetailPage = () => {
     const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
     const [openModal, setOpenModal] = useState<ModalKey | null>(null);
+    const [slipPayment, setSlipPayment] = useState<Payment | null>(null);
     const [paymentInitial, setPaymentInitial] = useState<Partial<NewPayment> | undefined>(undefined);
 
     const mutations = {
@@ -205,7 +207,7 @@ export const PropertyDetailPage = () => {
                                 onConfirmPayment={can('payments:write') ? (paymentId) => confirmPayment.mutate(paymentId) : undefined}
                                 confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
                                 confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
-                                canPrintReceipts={can('payments:read')}
+                                onSlip={can('payments:read') ? setSlipPayment : undefined}
                             />
                         )}
 
@@ -252,6 +254,15 @@ export const PropertyDetailPage = () => {
                     </div>
                 </div>
             </div>
+
+            <SlipModal
+                key={slipPayment?.id ?? 'none'}
+                payment={slipPayment}
+                propertyId={id}
+                defaultEmail={property.owner?.email}
+                canEmail={can('payments:write')}
+                onClose={() => setSlipPayment(null)}
+            />
 
             <PropertyActionModals
                 property={property}

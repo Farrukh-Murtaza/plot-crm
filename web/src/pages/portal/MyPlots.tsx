@@ -10,6 +10,7 @@ import { PaymentStatusBadge, PropertyStatusBadge } from '../../components/badges
 import { formatCurrency, formatDate } from '../../utils/helper';
 import { monthName } from '../../utils/accounting';
 import { PortalLayout } from './PortalLayout';
+import { SlipDownload } from './SlipDownload';
 
 /** Customer portal home: each plot at a glance, and every payment with its receipt. */
 export const MyPlots = () => {
@@ -80,6 +81,7 @@ export const MyPlots = () => {
                                                         <Printer size={14} />
                                                     </Link>
                                                 )}
+                                                {p.canViewReceipt && <SlipDownload payment={p} />}
                                             </span>
                                         </td>
                                         <td className="px-3 py-2 text-right font-medium">{formatCurrency(num(p.amount))}</td>
