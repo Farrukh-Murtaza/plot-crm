@@ -73,6 +73,7 @@ export const toPayment = (p: ApiPayment): Payment => ({
     status: p.status,
     method: p.method,
     notes: p.notes ?? undefined,
+    cancelled: !!p.cancellationId,
 });
 
 const toFinancialData = (propertyId: string, f: ApiFinancials | null, s: ApiSummary): PropertyFinancialData | undefined =>
@@ -159,6 +160,7 @@ export const fromDetail = (p: ApiPropertyDetail): PropertyDetail => ({
     financialData: toFinancialData(p.id, p.financials, p.summary),
     schedule: p.summary.schedule,
     transfers: p.transfers,
+    cancellations: p.cancellations,
 });
 
 export const fromPortfolioItem = (p: ApiPortfolioItem): PropertyDetail => ({

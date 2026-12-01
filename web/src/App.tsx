@@ -12,6 +12,7 @@ import Customers from './pages/customers/Customers';
 import Reports from './pages/reports/Reports';
 import Settings from './pages/settings/Settings';
 import MyPlots from './pages/portal/MyPlots';
+import ReceiptPage from './pages/receipts/ReceiptPage';
 import { RequireAuth } from './auth/RequireAuth';
 
 /**
@@ -38,9 +39,11 @@ function App() {
         <Route path="/customers" element={<RequireAuth permission="customers:read"><Customers /></RequireAuth>} />
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
+        <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
 
         {/* Customer portal */}
         <Route path="/portal" element={<RequireAuth permission="portal:self"><MyPlots /></RequireAuth>} />
+        <Route path="/portal/payments/:id/receipt" element={<RequireAuth permission="portal:self"><ReceiptPage asCustomer /></RequireAuth>} />
 
         <Route path="*" element={<NotFound />} />
       </Routes>

@@ -1,8 +1,9 @@
 import { Modal } from '../../../components/ui';
-import { AddNoteForm, AddPaymentForm, EditOwnerForm, EditPropertyForm } from '../../../forms';
+import { AddNoteForm, AddPaymentForm, CancelSaleForm, EditOwnerForm, EditPropertyForm, TransferForm, UploadDocumentForm } from '../../../forms';
 import { ViewDocumentModal } from '../ViewDocument';
 import type { Document, NewPayment, OwnerEditData, PropertyDetail } from '../../../types/types';
-import type { BookingInput, SaleTerms } from '../../../api/types';
+import type { BookingInput, CancelInput, SaleTerms, TransferInput } from '../../../api/types';
+import type { DocumentType } from '../../../constants/document';
 import { emptyPerson } from '../../../utils/person';
 
 /** Server error for the open form, e.g. "Receipt number already exists". */
@@ -35,8 +36,21 @@ interface PropertyActionModalsProps {
     onCloseAddNote: () => void;
     onSaveAddNote: (content: string) => void;
 
+    transferOpen: boolean;
+    onCloseTransfer: () => void;
+    onSaveTransfer: (input: TransferInput) => void;
+
+    cancelSaleOpen: boolean;
+    onCloseCancelSale: () => void;
+    onSaveCancelSale: (input: CancelInput) => void;
+
+    uploadOpen: boolean;
+    onCloseUpload: () => void;
+    onSaveUpload: (input: { file: File; name: string; type: DocumentType }) => void;
+
     selectedDocument: Document | null;
     onCloseDocument: () => void;
+    onDeleteDocument?: (doc: Document) => void;
 }
 
 export const PropertyActionModals = ({
@@ -56,9 +70,20 @@ export const PropertyActionModals = ({
     addNoteOpen,
     onCloseAddNote,
     onSaveAddNote,
+    transferOpen,
+    onCloseTransfer,
+    onSaveTransfer,
+    cancelSaleOpen,
+    onCloseCancelSale,
+    onSaveCancelSale,
+    uploadOpen,
+    onCloseUpload,
+    onSaveUpload,
     selectedDocument,
     onCloseDocument,
+    onDeleteDocument,
 }: PropertyActionModalsProps) => {
+    const plotLabel = property.block ? `${property.block}-${property.number}` : property.number;
     return (
         <>
             <Modal
@@ -135,10 +160,36 @@ export const PropertyActionModals = ({
                 />
             </Modal>
 
+            <Modal isOpen={transferOpen} onClose={onCloseTransfer} title={`Transfer Plot ${plotLabel}`} maxWidth="3xl">
+                {transferOpen && (
+                    <TransferForm property={property} onSave={onSaveTransfer} onCancel={onCloseTransfer} isLoading={isLoading} error={error} />
+                )}
+            </Modal>
+
+            <Modal isOpen={cancelSaleOpen} onClose={onCloseCancelSale} title={`Cancel Booking: Plot ${plotLabel}`} maxWidth="2xl">
+                {cancelSaleOpen && (
+                    <CancelSaleForm
+                        propertyId={property.id}
+                        plotLabel={plotLabel}
+                        onSave={onSaveCancelSale}
+                        onCancel={onCloseCancelSale}
+                        isLoading={isLoading}
+                        error={error}
+                    />
+                )}
+            </Modal>
+
+            <Modal isOpen={uploadOpen} onClose={onCloseUpload} title="Upload Document" maxWidth="md">
+                {uploadOpen && <UploadDocumentForm onSave={onSaveUpload} onCancel={onCloseUpload} isLoading={isLoading} error={error} />}
+            </Modal>
+
             <ViewDocumentModal
-                isOpen={!!selectedDocument}
-                onClose={onCloseDocument}
+                key={selectedDocument?.id ?? 'none'}
                 document={selectedDocument}
+                onClose={onCloseDocument}
+                onDelete={onDeleteDocument}
+                deleting={isLoading}
+                deleteError={selectedDocument ? error : null}
             />
         </>
     );

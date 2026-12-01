@@ -7,13 +7,18 @@ import {
     useAddNote,
     useAddPayment,
     useBookProperty,
+    useCancelSale,
     useConfirmPayment,
+    useDeleteDocument,
     usePropertyDetail,
     useSaveOwner,
+    useTransferProperty,
     useUpdateSaleTerms,
+    useUploadDocument,
 } from '../../../api/queries';
 import { toPersonInput } from '../../../api/mappers';
-import type { BookingInput, SaleTerms } from '../../../api/types';
+import type { BookingInput, CancelInput, SaleTerms, TransferInput } from '../../../api/types';
+import type { DocumentType } from '../../../constants/document';
 import type { Document, NewPayment, OwnerEditData } from '../../../types/types';
 import type { PaymentFilter } from '../../../constants/payment';
 import { nomineeToPerson } from '../../../utils/person';
@@ -29,8 +34,9 @@ import { QuickActionsCard } from '../PropertyDetailPage/QuickActionsButton';
 import { DocumentsSection } from './DocumentsSection';
 import { NotesSection } from './NotesSection';
 import { PropertyActionModals } from './PropertyActionModals';
+import { SaleHistoryCard } from './SaleHistoryCard';
 
-type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote';
+type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote' | 'transfer' | 'cancelSale' | 'upload';
 
 export const PropertyDetailPage = () => {
     const navigate = useNavigate();
@@ -45,13 +51,21 @@ export const PropertyDetailPage = () => {
     const addPayment = useAddPayment();
     const confirmPayment = useConfirmPayment();
     const addNote = useAddNote();
+    const transfer = useTransferProperty();
+    const cancelSale = useCancelSale();
+    const uploadDocument = useUploadDocument();
+    const deleteDocument = useDeleteDocument();
 
     const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
     const [openModal, setOpenModal] = useState<ModalKey | null>(null);
 
-    const mutations = { editPlot: updateTerms, bookPlot: bookProperty, editOwner: saveOwner, addPayment, addNote };
-    const active = openModal ? mutations[openModal] : null;
+    const mutations = {
+        editPlot: updateTerms, bookPlot: bookProperty, editOwner: saveOwner, addPayment, addNote,
+        transfer, cancelSale, upload: uploadDocument,
+    };
+    // The open form's request: its spinner and error. The document viewer's request is a delete.
+    const active = openModal ? mutations[openModal] : selectedDocument ? deleteDocument : null;
 
     const closeModal = () => {
         active?.reset();
@@ -106,6 +120,23 @@ export const PropertyDetailPage = () => {
     const handleSaveAddNote = (content: string) =>
         addNote.mutate({ propertyId: id, content: content.trim() }, { onSuccess: closeModal });
 
+    const handleSaveTransfer = (input: TransferInput) =>
+        transfer.mutate({ propertyId: id, input }, { onSuccess: closeModal });
+
+    const handleSaveCancelSale = (input: CancelInput) =>
+        cancelSale.mutate({ propertyId: id, input }, { onSuccess: closeModal });
+
+    const handleSaveUpload = (input: { file: File; name: string; type: DocumentType }) =>
+        uploadDocument.mutate({ propertyId: id, ...input }, { onSuccess: closeModal });
+
+    const closeDocument = () => {
+        deleteDocument.reset();
+        setSelectedDocument(null);
+    };
+
+    // Payments of a cancelled sale stay on record (see Sale History) but aren't part of the current sale.
+    const currentPayments = property.payments.filter((p) => !p.cancelled);
+
     return (
         <DashboardLayout
             title={`Property #${property.number} Details`}
@@ -146,7 +177,7 @@ export const PropertyDetailPage = () => {
 
                         {isOwned && (
                             <PaymentHistoryCard
-                                payments={property.payments}
+                                payments={currentPayments}
                                 installmentPlan={property.installmentPlan}
                                 totalPaid={property.financialData?.totalPaid ?? 0}
                                 pendingAmount={property.financialData?.pendingAmount ?? 0}
@@ -156,23 +187,30 @@ export const PropertyDetailPage = () => {
                                 onConfirmPayment={can('payments:write') ? (paymentId) => confirmPayment.mutate(paymentId) : undefined}
                                 confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
                                 confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
+                                canPrintReceipts={can('payments:read')}
                             />
                         )}
 
                         {property.schedule && property.schedule.length > 0 && (
                             <InstallmentScheduleCard schedule={property.schedule} />
                         )}
+
+                        <SaleHistoryCard transfers={property.transfers} cancellations={property.cancellations} />
                     </div>
 
                     {/* Sidebar */}
                     <div className="space-y-6">
-                        {isOwned && can('payments:write') && (
-                            <QuickActionsCard onAddPayment={() => setOpenModal('addPayment')} />
-                        )}
+                        <QuickActionsCard
+                            onAddPayment={isOwned && can('payments:write') ? () => setOpenModal('addPayment') : undefined}
+                            onTransfer={isOwned && canSell ? () => setOpenModal('transfer') : undefined}
+                            onUploadDocument={can('properties:write') ? () => setOpenModal('upload') : undefined}
+                            onCancelSale={isOwned && canSell ? () => setOpenModal('cancelSale') : undefined}
+                        />
 
                         <DocumentsSection
                             documents={property.documents}
                             onSelect={setSelectedDocument}
+                            onUpload={can('properties:write') ? () => setOpenModal('upload') : undefined}
                         />
 
                         <NotesSection
@@ -200,8 +238,20 @@ export const PropertyDetailPage = () => {
                 addNoteOpen={openModal === 'addNote'}
                 onCloseAddNote={closeModal}
                 onSaveAddNote={handleSaveAddNote}
+                transferOpen={openModal === 'transfer'}
+                onCloseTransfer={closeModal}
+                onSaveTransfer={handleSaveTransfer}
+                cancelSaleOpen={openModal === 'cancelSale'}
+                onCloseCancelSale={closeModal}
+                onSaveCancelSale={handleSaveCancelSale}
+                uploadOpen={openModal === 'upload'}
+                onCloseUpload={closeModal}
+                onSaveUpload={handleSaveUpload}
                 selectedDocument={selectedDocument}
-                onCloseDocument={() => setSelectedDocument(null)}
+                onCloseDocument={closeDocument}
+                onDeleteDocument={can('properties:write')
+                    ? (doc) => doc.id && deleteDocument.mutate({ id: doc.id, propertyId: id }, { onSuccess: closeDocument })
+                    : undefined}
             />
         </DashboardLayout>
     );

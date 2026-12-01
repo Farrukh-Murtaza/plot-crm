@@ -90,6 +90,8 @@ export interface ApiPayment {
     method: PaymentMethod;
     notes: string | null;
     journalEntryId: string | null;
+    /** Set when the sale this payment belonged to was cancelled. */
+    cancellationId: string | null;
     createdAt: string;
 }
 
@@ -127,6 +129,9 @@ export interface ApiDocument {
     name: string;
     type: string;
     url: string;
+    mimeType: string | null;
+    size: number | null;
+    uploadedBy: string | null;
     uploadedAt: string;
 }
 
@@ -137,6 +142,40 @@ export interface ApiTransfer {
     notes: string | null;
     fromPerson: { id: string; name: string };
     toPerson: { id: string; name: string };
+}
+
+export interface ApiCancellation {
+    id: string;
+    cancelledAt: string;
+    reason: string;
+    totalAmount: Money | null;
+    paidAmount: Money;
+    deduction: Money;
+    refundAmount: Money;
+    refundMethod: PaymentMethod | null;
+    refundReference: string | null;
+    person: { id: string; name: string };
+}
+
+/** GET /properties/:id/cancellation/preview */
+export interface CancellationPreview {
+    owner: { id: string; name: string };
+    registeredAt: string;
+    totalAmount: Money | null;
+    paidAmount: Money;
+    pendingPayments: number;
+}
+
+/** GET /payments/:id/receipt (and /me/payments/:id/receipt for customers) */
+export interface ApiReceipt {
+    company: { name: string; phone: string | null; email: string | null; address: string | null } | null;
+    payment: ApiPayment & {
+        person: (Pick<ApiPerson, 'id' | 'title' | 'name' | 'cnic' | 'fatherHusband' | 'fatherHusbandName' | 'phone' | 'address'>) | null;
+    };
+    property: { id: string; number: string; block: string; street: string; size: string };
+    account: { totalAmount: Money | null; totalPaid: Money; pendingAmount: Money | null };
+    recordedBy: string | null;
+    voucherNo: string | null;
 }
 
 export interface ApiPropertyDetail extends ApiPropertyBase {
@@ -151,6 +190,7 @@ export interface ApiPropertyDetail extends ApiPropertyBase {
     documents?: ApiDocument[];
     notes?: ApiNote[];
     transfers?: ApiTransfer[];
+    cancellations?: ApiCancellation[];
     summary: ApiSummary;
 }
 
@@ -197,6 +237,22 @@ export interface ReceiptInput {
     receiptNo: string;
     method: PaymentMethod;
     date?: string;
+}
+
+export interface TransferInput {
+    buyer: PersonRef;
+    nominee?: NomineeInput;
+    transferDate: string;
+    fee: number;
+    feeReceipt?: ReceiptInput;
+    notes?: string;
+}
+
+export interface CancelInput {
+    cancelDate: string;
+    reason: string;
+    deduction: number;
+    refund?: { method: PaymentMethod; reference?: string };
 }
 
 export interface BookingInput {

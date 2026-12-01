@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Building2, KeyRound } from 'lucide-react';
+import { Building2, KeyRound, Printer } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../../api/client';
 import { day, num } from '../../api/mappers';
@@ -21,6 +21,7 @@ interface MyPlot extends PlotRef {
 type MyPayment = Pick<ApiPayment, 'id' | 'date' | 'description' | 'receiptNo' | 'amount' | 'status'> & {
     property: PlotRef;
     canViewReceipt: boolean;
+    cancelled: boolean;
 };
 
 const plotName = (p: PlotRef) => `Plot ${p.block ? `${p.block}-` : ''}${p.number}`;
@@ -97,9 +98,27 @@ export const MyPlots = () => {
                                         <td className="px-3 py-2 whitespace-nowrap">{formatDate(day(p.date)!)}</td>
                                         <td className="px-3 py-2">{plotName(p.property)}</td>
                                         <td className="px-3 py-2">{p.description}</td>
-                                        <td className="px-3 py-2 font-mono">{p.receiptNo}</td>
+                                        <td className="px-3 py-2 font-mono">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                {p.receiptNo}
+                                                {p.canViewReceipt && (
+                                                    <Link
+                                                        to={`/portal/payments/${p.id}/receipt`}
+                                                        target="_blank"
+                                                        className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                                                        title="Print receipt"
+                                                        aria-label={`Print receipt ${p.receiptNo}`}
+                                                    >
+                                                        <Printer size={14} />
+                                                    </Link>
+                                                )}
+                                            </span>
+                                        </td>
                                         <td className="px-3 py-2 text-right font-medium">{formatCurrency(num(p.amount))}</td>
-                                        <td className="px-3 py-2 text-center"><PaymentStatusBadge status={p.status} /></td>
+                                        <td className="px-3 py-2 text-center">
+                                            <PaymentStatusBadge status={p.status} />
+                                            {p.cancelled && <p className="mt-1 text-xs text-muted-foreground">Booking cancelled</p>}
+                                        </td>
                                     </tr>
                                 ))}
                                 {payments.data?.length === 0 && (

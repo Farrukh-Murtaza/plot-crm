@@ -5,15 +5,13 @@ import { TextField } from '../components/ui/TextField';
 import { Select } from '../components/ui/Select';
 import { addMonthsISO, FREQUENCY_MONTHS, type InstallmentFrequency } from '../utils/installments';
 import { formatCurrency, newReceiptNo, todayISO } from '../utils/helper';
-import { emptyNominee, emptyPerson, nomineeToPerson } from '../utils/person';
+import { buyerProblem, emptyNominee, emptyPerson, nomineeToPerson } from '../utils/person';
 import { getSettings } from '../data/settings';
 import type { NomineeDraft, Person, Property, PropertyDetail } from '../types/types';
 import type { BookingInput, SaleTerms } from '../api/types';
 import { toPersonInput } from '../api/mappers';
-import { searchCustomers } from '../api/queries';
 import { PAYMENT_METHODS, type PaymentMethod } from '../constants/payment';
-import { AsyncSelect } from '../components/ui/AsyncSelect';
-import { PersonFields } from './PersonFields';
+import { BuyerPicker } from './BuyerPicker';
 import { NomineeFields } from './NomineeFields';
 
 const FREQUENCY_OPTIONS = [
@@ -57,8 +55,6 @@ interface EditPropertyFormProps {
     mode?: 'edit' | 'book';
 }
 
-/** People returned by the buyer search, so picking one fills the form without another request. */
-const buyerCache = new Map<string, Person>();
 
 const ReadOnlyField: React.FC<{ label: string; value: string | number }> = ({ label, value }) => (
     <div>
@@ -159,10 +155,6 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         setFormData(prev => ({ ...prev, installmentType: value }));
     };
 
-    // ---------- Buyer / nominee handlers ----------
-    const handleOwnerChange = (patch: Partial<Person>) =>
-        setFormData(prev => ({ ...prev, owner: { ...prev.owner, ...patch } }));
-
     // ---------- Pricing calculation ----------
     const newMarlaRate = useMemo(() => {
         const rate = Number(formData.ratePerMarla) || 0;
@@ -218,12 +210,8 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
 
     const validateStep = (): string | null => {
         if (currentStepLabel === 'Buyer Details') {
-            if (!formData.owner.id) {
-                const o = formData.owner;
-                if (!o.name.trim() || !o.phone.trim() || !o.cnic.trim() || !o.fatherHusbandName.trim() || !o.address.trim()) {
-                    return 'Buyer name, CNIC, father/husband name, phone and address are required.';
-                }
-            }
+            const missing = buyerProblem(formData.owner);
+            if (missing) return missing;
             if (formData.nominee && (!formData.nominee.person.name.trim() || !formData.nominee.person.cnic.trim() || !formData.nominee.person.phone.trim())) {
                 return 'Nominee name, CNIC and phone are required (or remove the nominee).';
             }
@@ -327,37 +315,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             {/* ---------------- Step: Buyer Details (booking only) ---------------- */}
             {currentStepLabel === 'Buyer Details' && (
                 <div className="space-y-6">
-                    <AsyncSelect
-                        label="Existing customer (optional)"
-                        name="existingBuyer"
-                        value={formData.owner.id ?? ''}
-                        placeholder="Search by name, CNIC or phone..."
-                        helperText="Pick someone already in the system, or fill in a new buyer below."
-                        loadOptions={async (term) => {
-                            const people = await searchCustomers(term);
-                            people.forEach((p) => buyerCache.set(p.id!, p));
-                            return people.map((p) => ({ value: p.id!, label: `${p.name} · ${p.cnic}` }));
-                        }}
-                        initialOptions={formData.owner.id ? [{ value: formData.owner.id, label: `${formData.owner.name} · ${formData.owner.cnic}` }] : []}
-                        onChange={(e) => {
-                            const picked = buyerCache.get(e.target.value);
-                            setFormData(prev => ({ ...prev, owner: picked ?? emptyPerson() }));
-                        }}
-                    />
-
-                    {formData.owner.id ? (
-                        <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
-                            <div>
-                                <p className="font-medium text-foreground">{formData.owner.title} {formData.owner.name}</p>
-                                <p className="text-muted-foreground">{formData.owner.cnic} · {formData.owner.phone}</p>
-                            </div>
-                            <Button type="button" variant="secondary" onClick={() => setFormData(prev => ({ ...prev, owner: emptyPerson() }))}>
-                                New buyer instead
-                            </Button>
-                        </div>
-                    ) : (
-                        <PersonFields value={formData.owner} onChange={handleOwnerChange} />
-                    )}
+                    <BuyerPicker value={formData.owner} onChange={(owner) => setFormData(prev => ({ ...prev, owner }))} />
 
                     <TextField
                         label="Booking Date"

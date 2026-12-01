@@ -5,8 +5,10 @@ import {
     CreditCard,
     DollarSign,
     FileText,
+    Printer,
     TrendingUp,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { PaymentStatusBadge } from '../../../../components/badges';
 import type { InstallmentPlan, Payment } from '../../../../types/types';
 import type { PaymentFilter } from '../../../../constants/payment';
@@ -20,6 +22,8 @@ interface PaymentListProps {
     pendingAmount: number;
     onConfirmPayment?: (paymentId: string) => void;
     confirmingId?: string;
+    /** Show a print-receipt link on paid payments. */
+    canPrintReceipts?: boolean;
 }
 
 const PAGE_SIZE = 5;
@@ -52,6 +56,7 @@ export const PaymentList = ({
     pendingAmount,
     onConfirmPayment,
     confirmingId,
+    canPrintReceipts,
 }: PaymentListProps) => {
     const [showAll, setShowAll] = useState(false);
 
@@ -115,7 +120,20 @@ export const PaymentList = ({
                                     {payment.description}
                                 </td>
                                 <td className="py-3 px-3 text-sm font-mono text-foreground">
-                                    {payment.receiptNo}
+                                    <span className="inline-flex items-center gap-1.5">
+                                        {payment.receiptNo}
+                                        {canPrintReceipts && payment.status === 'paid' && payment.id && (
+                                            <Link
+                                                to={`/payments/${payment.id}/receipt`}
+                                                target="_blank"
+                                                className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary print:hidden"
+                                                title="Print receipt"
+                                                aria-label={`Print receipt ${payment.receiptNo}`}
+                                            >
+                                                <Printer size={14} />
+                                            </Link>
+                                        )}
+                                    </span>
                                 </td>
                                 <td className="py-3 px-3 text-sm flex items-center gap-1">
                                     {getPaymentMethodIcon(payment.method)}

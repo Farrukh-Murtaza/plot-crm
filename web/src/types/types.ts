@@ -5,7 +5,7 @@ import type { ReportType } from '../constants/report';
 import type { PaymentType, PaymentMethod, PaymentStatus } from '../constants/payment';
 import type { PropertyStatus } from '../constants/property';
 import type { InstallmentType } from '../utils/installments';
-import type { ApiTransfer, ScheduleRow } from '../api/types';
+import type { ApiCancellation, ApiTransfer, ScheduleRow } from '../api/types';
 
 /* -------------------------------------------------------------------------- */
 /*                                  COMMON                                    */
@@ -120,10 +120,12 @@ export interface Payment {
     status: PaymentStatus;
     method: PaymentMethod;
     notes?: string;
+    /** Belongs to a cancelled sale: kept for the record, no longer counts. */
+    cancelled?: boolean;
 }
 
 /** What AddPaymentForm collects; the page adds `id` and `propertyId`. */
-export type NewPayment = Omit<Payment, 'id' | 'propertyId'>;
+export type NewPayment = Omit<Payment, 'id' | 'propertyId' | 'cancelled'>;
 
 /* -------------------------------------------------------------------------- */
 /*                                 DOCUMENT                                   */
@@ -135,6 +137,9 @@ export interface Document {
     type: string;
     uploadedAt: string;
     url: string;
+    mimeType?: string | null;
+    size?: number | null;
+    uploadedBy?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -240,6 +245,7 @@ export interface PropertyDetail extends Property {
     schedule?: ScheduleRow[];
     /** Resale history, newest first. */
     transfers?: ApiTransfer[];
+    cancellations?: ApiCancellation[];
 }
 
 

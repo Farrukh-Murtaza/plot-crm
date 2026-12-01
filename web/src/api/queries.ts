@@ -9,6 +9,7 @@ import { api, qs } from './client';
 import { fromDetail, fromListItem, fromPortfolioItem, toPerson, toPersonInput } from './mappers';
 import type {
     ApiCustomerListItem,
+    ApiDocument,
     ApiNote,
     ApiOverview,
     ApiPayment,
@@ -16,11 +17,15 @@ import type {
     ApiPortfolioItem,
     ApiPropertyDetail,
     ApiPropertyListItem,
+    ApiReceipt,
     BookingInput,
+    CancelInput,
+    CancellationPreview,
     NomineeInput,
     Page,
     PlotRef,
     SaleTerms,
+    TransferInput,
 } from './types';
 
 export const keys = {
@@ -122,6 +127,65 @@ export const useAddNote = () => {
         onSuccess: (_note, { propertyId }) => qc.invalidateQueries({ queryKey: keys.property(propertyId) }),
     });
 };
+
+export const useTransferProperty = () => {
+    const invalidate = useInvalidateBusinessData();
+    return useMutation({
+        mutationFn: ({ propertyId, input }: { propertyId: string; input: TransferInput }) =>
+            api.post<ApiPropertyDetail>(`/properties/${propertyId}/transfer`, input),
+        onSuccess: invalidate,
+    });
+};
+
+/** Owner's paid balance etc., for the cancel form. Always fresh: it's money. */
+export const useCancellationPreview = (propertyId: string, enabled: boolean) =>
+    useQuery({
+        queryKey: [...keys.property(propertyId), 'cancellation-preview'],
+        queryFn: () => api.get<CancellationPreview>(`/properties/${propertyId}/cancellation/preview`),
+        enabled,
+        staleTime: 0,
+    });
+
+export const useCancelSale = () => {
+    const invalidate = useInvalidateBusinessData();
+    return useMutation({
+        mutationFn: ({ propertyId, input }: { propertyId: string; input: CancelInput }) =>
+            api.post<ApiPropertyDetail>(`/properties/${propertyId}/cancellation`, input),
+        onSuccess: invalidate,
+    });
+};
+
+/* -------------------------------- documents -------------------------------- */
+
+export const useUploadDocument = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ propertyId, file, name, type }: { propertyId: string; file: File; name: string; type: string }) =>
+            api.upload<ApiDocument>(`/properties/${propertyId}/documents${qs({ name, type })}`, file),
+        onSuccess: (_doc, { propertyId }) => qc.invalidateQueries({ queryKey: keys.property(propertyId) }),
+    });
+};
+
+export const useDeleteDocument = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id }: { id: string; propertyId: string }) => api.delete(`/documents/${id}`),
+        onSuccess: (_r, { propertyId }) => qc.invalidateQueries({ queryKey: keys.property(propertyId) }),
+    });
+};
+
+/** The file of a document, as a Blob (the API needs the access token, so no plain links). */
+export const fetchDocumentFile = (id: string) => api.blob(`/documents/${id}/file`);
+
+/* --------------------------------- receipts -------------------------------- */
+
+/** Staff use /payments/:id/receipt; a customer can only open their own via /me. */
+export const useReceipt = (paymentId: string | undefined, asCustomer: boolean) =>
+    useQuery({
+        queryKey: ['receipt', asCustomer ? 'me' : 'staff', paymentId],
+        queryFn: () => api.get<ApiReceipt>(`${asCustomer ? '/me' : ''}/payments/${paymentId}/receipt`),
+        enabled: !!paymentId,
+    });
 
 /* -------------------------------- customers -------------------------------- */
 

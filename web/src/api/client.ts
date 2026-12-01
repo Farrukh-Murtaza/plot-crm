@@ -101,7 +101,8 @@ export function refreshSession(): Promise<Session | null> {
     return refreshing;
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Sends the request; on a 401, refreshes the session once and retries. Throws ApiError if not ok. */
+async function send(path: string, init: RequestInit): Promise<Response> {
     let res = await raw(path, init);
 
     const isAuthCall = path.startsWith('/auth/login') || path.startsWith('/auth/refresh');
@@ -109,12 +110,15 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
         res = await raw(path, init);
     }
 
-    const body = await parse(res);
     if (!res.ok) {
-        const err = body as { error?: string; details?: unknown } | null;
+        const err = (await parse(res)) as { error?: string; details?: unknown } | null;
         throw new ApiError(res.status, err?.error ?? `Request failed (${res.status})`, err?.details);
     }
-    return body as T;
+    return res;
+}
+
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return (await parse(await send(path, init))) as T;
 }
 
 const json = (method: string, body?: unknown): RequestInit => ({
@@ -128,6 +132,11 @@ export const api = {
     put: <T>(path: string, body?: unknown) => request<T>(path, json('PUT', body ?? {})),
     patch: <T>(path: string, body?: unknown) => request<T>(path, json('PATCH', body ?? {})),
     delete: <T = void>(path: string) => request<T>(path, { method: 'DELETE' }),
+    /** POSTs a file as the request body, with its own content type. */
+    upload: <T>(path: string, file: File) =>
+        request<T>(path, { method: 'POST', body: file, headers: { 'content-type': file.type || 'application/octet-stream' } }),
+    /** A file the API serves (needs the access token, so it can't be a plain link). */
+    blob: async (path: string) => (await send(path, {})).blob(),
 };
 
 /** Builds "?a=1&b=2", skipping empty values. */
