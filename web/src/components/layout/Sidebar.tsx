@@ -15,6 +15,7 @@ import {
     Receipt,
     LogOut,
     Settings,
+    UserCog,
     Users,
 } from "lucide-react";
 import { SidebarNavItem } from "./SidebarNavItem";
@@ -198,6 +199,9 @@ export const Sidebar = ({
 
             {/* Bottom Navigation */}
             <div className="border-t border-border p-3 space-y-1">
+                {can("users:manage") && (
+                    <SidebarNavItem label="Users" icon={UserCog} to="/users" collapsed={collapsed} />
+                )}
                 {can("settings:manage") && (
                     <SidebarNavItem
                         label="Settings"

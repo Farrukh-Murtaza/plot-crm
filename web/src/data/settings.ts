@@ -40,20 +40,25 @@ interface ApiSettings {
     duesDueDay: number;
 }
 
-const fromApi = (s: ApiSettings): AppSettings => ({
-    companyName: s.companyName,
-    companyPhone: s.companyPhone,
-    companyEmail: s.companyEmail,
-    companyAddress: s.companyAddress,
-    defaultRatePerMarla: Number(s.defaultRatePerMarla),
-    defaultCornerPremium: Number(s.defaultCornerPremium),
-    defaultParkFacePremium: Number(s.defaultParkFacePremium),
-    defaultInstallmentType: s.defaultInstallmentType,
-    defaultPlanYears: s.defaultPlanYears,
-    receiptPrefix: s.receiptPrefix,
-    duesRatePerMarla: Number(s.duesRatePerMarla ?? 0),
-    duesDueDay: s.duesDueDay ?? 10,
-});
+/** Customers only get the company fields; anything missing keeps its default. */
+const fromApi = (s: Partial<ApiSettings>): AppSettings => {
+    const d = DEFAULT_SETTINGS;
+    const n = (v: string | undefined, fallback: number) => (v === undefined ? fallback : Number(v));
+    return {
+        companyName: s.companyName ?? d.companyName,
+        companyPhone: s.companyPhone ?? d.companyPhone,
+        companyEmail: s.companyEmail ?? d.companyEmail,
+        companyAddress: s.companyAddress ?? d.companyAddress,
+        defaultRatePerMarla: n(s.defaultRatePerMarla, d.defaultRatePerMarla),
+        defaultCornerPremium: n(s.defaultCornerPremium, d.defaultCornerPremium),
+        defaultParkFacePremium: n(s.defaultParkFacePremium, d.defaultParkFacePremium),
+        defaultInstallmentType: s.defaultInstallmentType ?? d.defaultInstallmentType,
+        defaultPlanYears: s.defaultPlanYears ?? d.defaultPlanYears,
+        receiptPrefix: s.receiptPrefix ?? d.receiptPrefix,
+        duesRatePerMarla: n(s.duesRatePerMarla, d.duesRatePerMarla),
+        duesDueDay: s.duesDueDay ?? d.duesDueDay,
+    };
+};
 
 /**
  * The server holds the settings; this browser keeps a copy so forms can read

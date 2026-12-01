@@ -6,7 +6,7 @@ import { Select } from '../components/ui/Select';
 import { DOCUMENT_ACCEPT, DOCUMENT_TYPES, MAX_DOCUMENT_MB, type DocumentType } from '../constants/document';
 
 interface UploadDocumentFormProps {
-    onSave: (input: { file: File; name: string; type: DocumentType }) => void;
+    onSave: (input: { file: File; name: string; type: DocumentType; share: boolean }) => void;
     onCancel: () => void;
     isLoading?: boolean;
     error?: string | null;
@@ -18,6 +18,7 @@ export const UploadDocumentForm = ({ onSave, onCancel, isLoading, error: serverE
     const [file, setFile] = useState<File | null>(null);
     const [name, setName] = useState('');
     const [type, setType] = useState<DocumentType>('Allotment Letter');
+    const [share, setShare] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const pick = (f: File | null) => {
@@ -37,7 +38,7 @@ export const UploadDocumentForm = ({ onSave, onCancel, isLoading, error: serverE
         e.preventDefault();
         if (!file) return setError('Choose a file.');
         if (!name.trim()) return setError('Enter a name for the document.');
-        onSave({ file, name: name.trim(), type });
+        onSave({ file, name: name.trim(), type, share });
     };
 
     return (
@@ -56,6 +57,13 @@ export const UploadDocumentForm = ({ onSave, onCancel, isLoading, error: serverE
 
             <Select label="Document Type" value={type} onChange={(e) => setType(e.target.value as DocumentType)} options={TYPE_OPTIONS} placeholder="" />
             <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Allotment letter - Plot 12.pdf" />
+            <label className="flex items-start gap-2 text-sm text-foreground">
+                <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="mt-0.5 h-4 w-4 accent-(--primary)" />
+                <span>
+                    Share with the plot's owner
+                    <span className="block text-xs text-muted-foreground">They can download it from the customer portal. Leave off for internal papers.</span>
+                </span>
+            </label>
 
             {(error || serverError) && <p role="alert" className="text-sm text-danger">{error || serverError}</p>}
 

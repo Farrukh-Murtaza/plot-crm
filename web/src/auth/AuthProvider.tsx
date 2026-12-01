@@ -26,7 +26,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const can = useCallback((permission: Permission) => !!user?.permissions.includes(permission), [user]);
 
     // Company details and booking defaults come from the server once per signed-in user.
-    const canReadSettings = !!user?.permissions.includes('properties:read');
+    const canReadSettings = !!user?.permissions.some((p) => p === 'properties:read' || p === 'portal:self');
     useEffect(() => {
         if (canReadSettings) loadSettings().catch(() => { /* keep this browser's copy */ });
     }, [user?.id, canReadSettings]);

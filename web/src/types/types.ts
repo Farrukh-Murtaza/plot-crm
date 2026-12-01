@@ -140,6 +140,8 @@ export interface Document {
     mimeType?: string | null;
     size?: number | null;
     uploadedBy?: string | null;
+    /** The plot's owner can download it from the portal. */
+    sharedWithOwner?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */

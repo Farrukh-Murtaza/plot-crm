@@ -45,6 +45,7 @@ export const DocumentsSection = ({ documents, onSelect, onUpload }: DocumentsSec
                             <p className="text-sm font-medium text-foreground">{doc.name}</p>
                             <p className="text-xs text-muted-foreground">
                                 {doc.type} • {formatDate(doc.uploadedAt)}
+                                {doc.sharedWithOwner && <span className="ml-1 text-success">• Shared</span>}
                             </p>
                         </div>
                         <button

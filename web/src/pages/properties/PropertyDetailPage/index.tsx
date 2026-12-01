@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Home, Printer } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { FileText, Home, Printer } from 'lucide-react';
 import { useAuth } from '../../../auth/useAuth';
 import { errorMessage } from '../../../api/client';
 import {
@@ -10,6 +10,7 @@ import {
     useCancelSale,
     useConfirmPayment,
     useDeleteDocument,
+    useShareDocument,
     usePropertyDetail,
     useSaveOwner,
     useTransferProperty,
@@ -57,6 +58,7 @@ export const PropertyDetailPage = () => {
     const cancelSale = useCancelSale();
     const uploadDocument = useUploadDocument();
     const deleteDocument = useDeleteDocument();
+    const shareDocument = useShareDocument();
 
     const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
@@ -129,7 +131,7 @@ export const PropertyDetailPage = () => {
     const handleSaveCancelSale = (input: CancelInput) =>
         cancelSale.mutate({ propertyId: id, input }, { onSuccess: closeModal });
 
-    const handleSaveUpload = (input: { file: File; name: string; type: DocumentType }) =>
+    const handleSaveUpload = (input: { file: File; name: string; type: DocumentType; share: boolean }) =>
         uploadDocument.mutate({ propertyId: id, ...input }, { onSuccess: closeModal });
 
     const closeDocument = () => {
@@ -146,6 +148,18 @@ export const PropertyDetailPage = () => {
             icon={Home}
             onBack={() => navigate(-1)}
             actions={
+                <>
+                {isOwned && can('payments:read') && (
+                    <Link
+                        to={`/properties/${id}/statement`}
+                        target="_blank"
+                        className="flex items-center gap-1 rounded-lg p-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
+                        title="Account statement"
+                        aria-label="Account statement"
+                    >
+                        <FileText size={18} /> <span className="hidden sm:inline">Statement</span>
+                    </Link>
+                )}
                 <button
                     type="button"
                     onClick={() => window.print()}
@@ -155,6 +169,7 @@ export const PropertyDetailPage = () => {
                 >
                     <Printer size={18} className="text-muted-foreground" />
                 </button>
+                </>
             }
         >
             <div>
@@ -267,6 +282,12 @@ export const PropertyDetailPage = () => {
                 onSaveUpload={handleSaveUpload}
                 selectedDocument={selectedDocument}
                 onCloseDocument={closeDocument}
+                onToggleShareDocument={can('properties:write')
+                    ? (doc) => doc.id && shareDocument.mutate(
+                        { id: doc.id, propertyId: id, sharedWithOwner: !doc.sharedWithOwner },
+                        { onSuccess: (updated) => setSelectedDocument({ ...doc, sharedWithOwner: updated.sharedWithOwner }) },
+                    )
+                    : undefined}
                 onDeleteDocument={can('properties:write')
                     ? (doc) => doc.id && deleteDocument.mutate({ id: doc.id, propertyId: id }, { onSuccess: closeDocument })
                     : undefined}

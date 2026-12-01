@@ -132,6 +132,7 @@ export interface ApiDocument {
     mimeType: string | null;
     size: number | null;
     uploadedBy: string | null;
+    sharedWithOwner: boolean;
     uploadedAt: string;
 }
 

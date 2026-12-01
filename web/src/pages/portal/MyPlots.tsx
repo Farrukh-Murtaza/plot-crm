@@ -1,80 +1,48 @@
-import { useQuery } from '@tanstack/react-query';
-import { Building2, KeyRound, Printer } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, errorMessage } from '../../api/client';
+import { AlertTriangle, Building2, ChevronRight, Printer } from 'lucide-react';
+import { errorMessage } from '../../api/client';
 import { day, num } from '../../api/mappers';
-import type { ApiPayment, ApiSummary, PlotRef } from '../../api/types';
+import { useMyPayments, useMyPlots, type MyPlot } from '../../api/portal';
+import { plotName } from '../../utils/plot';
 import { useAuth } from '../../auth/useAuth';
 import { Card } from '../../components/ui';
-import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { PaymentStatusBadge, PropertyStatusBadge } from '../../components/badges';
-import type { PropertyStatus } from '../../constants/property';
 import { formatCurrency, formatDate } from '../../utils/helper';
+import { monthName } from '../../utils/accounting';
+import { PortalLayout } from './PortalLayout';
 
-interface MyPlot extends PlotRef {
-    size: string;
-    status: PropertyStatus;
-    registeredAt: string;
-    summary: Omit<ApiSummary, 'schedule'>;
-}
-
-type MyPayment = Pick<ApiPayment, 'id' | 'date' | 'description' | 'receiptNo' | 'amount' | 'status'> & {
-    property: PlotRef;
-    canViewReceipt: boolean;
-    cancelled: boolean;
-};
-
-const plotName = (p: PlotRef) => `Plot ${p.block ? `${p.block}-` : ''}${p.number}`;
-
-/**
- * Customer portal (first version): own plots with balances, and own payments.
- * Full schedule and printable slips come in Phase 5.
- */
+/** Customer portal home: each plot at a glance, and every payment with its receipt. */
 export const MyPlots = () => {
     const { user } = useAuth();
-    const plots = useQuery({ queryKey: ['me', 'properties'], queryFn: () => api.get<MyPlot[]>('/me/properties') });
-    const payments = useQuery({ queryKey: ['me', 'payments'], queryFn: () => api.get<MyPayment[]>('/me/payments') });
+    const plots = useMyPlots();
+    const payments = useMyPayments();
+    const overdue = plots.data?.reduce((s, p) => s + (p.summary.overdueInstallments ?? 0), 0) ?? 0;
+    const duesOwed = plots.data?.reduce((s, p) => s + Math.max(num(p.dues?.balance), 0), 0) ?? 0;
 
     return (
-        <DashboardLayout
-            hideSidebar
-            title="My Plots"
-            icon={Building2}
-            actions={
-                <Link to="/change-password" className="rounded-lg p-2 hover:bg-muted" title="Change password" aria-label="Change password">
-                    <KeyRound size={18} className="text-muted-foreground" />
-                </Link>
-            }
-        >
-            <div className="container mx-auto space-y-8">
-                <h1 className="text-2xl font-bold text-foreground">Assalam-o-Alaikum, {user?.name}</h1>
+        <PortalLayout title="My Plots" icon={Building2}>
+            <div className="space-y-8">
+                <div>
+                    <h2 className="text-2xl font-bold text-foreground">Assalam-o-Alaikum, {user?.name}</h2>
+                    <p className="text-sm text-muted-foreground">Your plots, payments and dues with the society.</p>
+                </div>
+
+                {(overdue > 0 || duesOwed > 0) && (
+                    <div className="flex gap-3 rounded-lg border border-danger/30 bg-danger/10 p-4 text-sm text-foreground">
+                        <AlertTriangle size={20} className="shrink-0 text-danger" />
+                        <div>
+                            {overdue > 0 && <p>{overdue} installment{overdue === 1 ? ' is' : 's are'} overdue.</p>}
+                            {duesOwed > 0 && <p>Monthly dues of {formatCurrency(duesOwed)} are unpaid.</p>}
+                            <p className="text-muted-foreground">Please pay at the society office, or contact them if you've already paid.</p>
+                        </div>
+                    </div>
+                )}
 
                 <section className="grid gap-4 md:grid-cols-2">
                     {plots.error && <p className="text-sm text-danger">{errorMessage(plots.error)}</p>}
                     {plots.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
                     {plots.data?.length === 0 && <p className="text-sm text-muted-foreground">No plots are registered to you.</p>}
-                    {plots.data?.map((plot) => (
-                        <Card key={plot.id} className="p-6">
-                            <div className="mb-4 flex items-center justify-between">
-                                <h2 className="text-lg font-semibold text-foreground">{plotName(plot)} · {plot.size} Marla</h2>
-                                <PropertyStatusBadge status={plot.status} />
-                            </div>
-                            <dl className="grid grid-cols-2 gap-3 text-sm">
-                                <div><dt className="text-muted-foreground">Total price</dt><dd className="font-semibold">{formatCurrency(num(plot.summary.totalAmount))}</dd></div>
-                                <div><dt className="text-muted-foreground">Paid</dt><dd className="font-semibold text-success">{formatCurrency(num(plot.summary.totalPaid))}</dd></div>
-                                <div><dt className="text-muted-foreground">Remaining</dt><dd className="font-semibold text-danger">{formatCurrency(num(plot.summary.pendingAmount))}</dd></div>
-                                <div>
-                                    <dt className="text-muted-foreground">Next installment</dt>
-                                    <dd className="font-semibold">
-                                        {plot.summary.nextDue ? `${formatCurrency(num(plot.summary.nextDue.amount))} on ${formatDate(plot.summary.nextDue.date)}` : '—'}
-                                    </dd>
-                                </div>
-                            </dl>
-                            {!!plot.summary.overdueInstallments && (
-                                <p className="mt-4 text-sm text-danger">{plot.summary.overdueInstallments} installment(s) overdue.</p>
-                            )}
-                        </Card>
-                    ))}
+                    {plots.data?.map((plot) => <PlotCard key={plot.id} plot={plot} />)}
                 </section>
 
                 <Card className="p-6">
@@ -95,7 +63,7 @@ export const MyPlots = () => {
                             <tbody>
                                 {payments.data?.map((p) => (
                                     <tr key={p.id} className="border-b border-border/50">
-                                        <td className="px-3 py-2 whitespace-nowrap">{formatDate(day(p.date)!)}</td>
+                                        <td className="whitespace-nowrap px-3 py-2">{formatDate(day(p.date)!)}</td>
                                         <td className="px-3 py-2">{plotName(p.property)}</td>
                                         <td className="px-3 py-2">{p.description}</td>
                                         <td className="px-3 py-2 font-mono">
@@ -129,7 +97,55 @@ export const MyPlots = () => {
                     </div>
                 </Card>
             </div>
-        </DashboardLayout>
+        </PortalLayout>
+    );
+};
+
+const PlotCard = ({ plot }: { plot: MyPlot }) => {
+    const total = num(plot.summary.totalAmount);
+    const paid = num(plot.summary.totalPaid);
+    const pct = total ? Math.min(Math.round((paid / total) * 100), 100) : 0;
+    const dues = num(plot.dues?.balance);
+    return (
+        <Link to={`/portal/plots/${plot.id}`} className="group block">
+            <Card className="h-full p-6 transition-colors group-hover:border-primary/50">
+                <div className="mb-4 flex items-center justify-between">
+                    <h3 className="text-lg font-semibold text-foreground">{plotName(plot)} · {plot.size} Marla</h3>
+                    <div className="flex items-center gap-2">
+                        <PropertyStatusBadge status={plot.status} />
+                        <ChevronRight size={18} className="text-muted-foreground group-hover:text-primary" />
+                    </div>
+                </div>
+                {total > 0 && (
+                    <div className="mb-4">
+                        <div className="mb-1 flex justify-between text-xs text-muted-foreground">
+                            <span>Paid {formatCurrency(paid)} of {formatCurrency(total)}</span>
+                            <span>{pct}%</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-border">
+                            <div className="h-full rounded-full bg-success" style={{ width: `${pct}%` }} />
+                        </div>
+                    </div>
+                )}
+                <dl className="grid grid-cols-2 gap-3 text-sm">
+                    <div><dt className="text-muted-foreground">Remaining</dt><dd className="font-semibold text-foreground">{formatCurrency(num(plot.summary.pendingAmount))}</dd></div>
+                    <div>
+                        <dt className="text-muted-foreground">Next installment</dt>
+                        <dd className="font-semibold text-foreground">
+                            {plot.summary.nextDue ? `${formatCurrency(num(plot.summary.nextDue.amount))} on ${formatDate(day(plot.summary.nextDue.date)!)}` : '—'}
+                        </dd>
+                    </div>
+                    {!!plot.summary.overdueInstallments && (
+                        <div className="col-span-2 text-danger">{plot.summary.overdueInstallments} installment{plot.summary.overdueInstallments === 1 ? '' : 's'} overdue</div>
+                    )}
+                    {dues > 0 && (
+                        <div className="col-span-2 text-danger">
+                            Monthly dues owed: {formatCurrency(dues)}{plot.dues?.oldestUnpaid ? ` (since ${monthName(plot.dues.oldestUnpaid)})` : ''}
+                        </div>
+                    )}
+                </dl>
+            </Card>
+        </Link>
     );
 };
 

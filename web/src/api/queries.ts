@@ -167,9 +167,19 @@ export const useCancelSale = () => {
 export const useUploadDocument = () => {
     const qc = useQueryClient();
     return useMutation({
-        mutationFn: ({ propertyId, file, name, type }: { propertyId: string; file: File; name: string; type: string }) =>
-            api.upload<ApiDocument>(`/properties/${propertyId}/documents${qs({ name, type })}`, file),
+        mutationFn: ({ propertyId, file, name, type, share }: { propertyId: string; file: File; name: string; type: string; share?: boolean }) =>
+            api.upload<ApiDocument>(`/properties/${propertyId}/documents${qs({ name, type, share: share || undefined })}`, file),
         onSuccess: (_doc, { propertyId }) => qc.invalidateQueries({ queryKey: keys.property(propertyId) }),
+    });
+};
+
+/** Share a document with the plot's owner in the portal, or stop sharing it. */
+export const useShareDocument = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, sharedWithOwner }: { id: string; propertyId: string; sharedWithOwner: boolean }) =>
+            api.patch<ApiDocument>(`/documents/${id}`, { sharedWithOwner }),
+        onSuccess: (_d, { propertyId }) => qc.invalidateQueries({ queryKey: keys.property(propertyId) }),
     });
 };
 

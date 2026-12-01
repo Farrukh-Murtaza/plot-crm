@@ -48,11 +48,12 @@ interface PropertyActionModalsProps {
 
     uploadOpen: boolean;
     onCloseUpload: () => void;
-    onSaveUpload: (input: { file: File; name: string; type: DocumentType }) => void;
+    onSaveUpload: (input: { file: File; name: string; type: DocumentType; share: boolean }) => void;
 
     selectedDocument: Document | null;
     onCloseDocument: () => void;
     onDeleteDocument?: (doc: Document) => void;
+    onToggleShareDocument?: (doc: Document) => void;
 }
 
 export const PropertyActionModals = ({
@@ -85,6 +86,7 @@ export const PropertyActionModals = ({
     selectedDocument,
     onCloseDocument,
     onDeleteDocument,
+    onToggleShareDocument,
 }: PropertyActionModalsProps) => {
     const plotLabel = property.block ? `${property.block}-${property.number}` : property.number;
     return (
@@ -192,6 +194,7 @@ export const PropertyActionModals = ({
                 document={selectedDocument}
                 onClose={onCloseDocument}
                 onDelete={onDeleteDocument}
+                onToggleShare={onToggleShareDocument}
                 deleting={isLoading}
                 deleteError={selectedDocument ? error : null}
             />

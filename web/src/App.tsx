@@ -12,6 +12,10 @@ import Customers from './pages/customers/Customers';
 import Reports from './pages/reports/Reports';
 import Settings from './pages/settings/Settings';
 import MyPlots from './pages/portal/MyPlots';
+import MyPlotDetail from './pages/portal/MyPlotDetail';
+import MyProfile from './pages/portal/MyProfile';
+import StatementPage from './pages/receipts/StatementPage';
+import Users from './pages/settings/Users';
 import ReceiptPage from './pages/receipts/ReceiptPage';
 import ChartOfAccounts from './pages/accounting/ChartOfAccounts';
 import AccountLedger from './pages/accounting/AccountLedger';
@@ -51,6 +55,8 @@ function App() {
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
+        <Route path="/properties/:id/statement" element={<RequireAuth permission="payments:read"><StatementPage /></RequireAuth>} />
+        <Route path="/users" element={<RequireAuth permission="users:manage"><Users /></RequireAuth>} />
 
         {/* Society */}
         <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />
@@ -70,6 +76,9 @@ function App() {
         {/* Customer portal */}
         <Route path="/portal" element={<RequireAuth permission="portal:self"><MyPlots /></RequireAuth>} />
         <Route path="/portal/payments/:id/receipt" element={<RequireAuth permission="portal:self"><ReceiptPage asCustomer /></RequireAuth>} />
+        <Route path="/portal/plots/:id" element={<RequireAuth permission="portal:self"><MyPlotDetail /></RequireAuth>} />
+        <Route path="/portal/plots/:id/statement" element={<RequireAuth permission="portal:self"><StatementPage asCustomer /></RequireAuth>} />
+        <Route path="/portal/profile" element={<RequireAuth permission="portal:self"><MyProfile /></RequireAuth>} />
 
         <Route path="*" element={<NotFound />} />
       </Routes>

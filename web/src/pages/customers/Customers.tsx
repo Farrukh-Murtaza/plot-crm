@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Eye, KeyRound, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
 import { CustomerStatusBadge } from '../../components/badges';
@@ -9,6 +9,7 @@ import { CustomerForm } from '../../forms';
 import { useCustomerList, useDeleteCustomer, useSaveCustomer, type CustomerRow } from '../../api/queries';
 import { errorMessage } from '../../api/client';
 import { useAuth } from '../../auth/useAuth';
+import { PortalLoginPanel } from './PortalLoginPanel';
 import type { Person } from '../../types/types';
 
 const plotLabel = (p: { number: string; block: string }) => `#${p.block ? `${p.block}-` : ''}${p.number}`;
@@ -36,6 +37,7 @@ export const Customers = () => {
     const [formTarget, setFormTarget] = useState<CustomerRow | 'new' | null>(null);
     const [viewTarget, setViewTarget] = useState<CustomerRow | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<CustomerRow | null>(null);
+    const [loginTarget, setLoginTarget] = useState<CustomerRow | null>(null);
 
     const editing = formTarget && formTarget !== 'new' ? formTarget : undefined;
 
@@ -169,6 +171,17 @@ export const Customers = () => {
                                                 >
                                                     <Eye size={16} className="text-muted-foreground" />
                                                 </button>
+                                                {can('users:manage') && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setLoginTarget(person)}
+                                                        className="p-2 rounded-lg hover:bg-muted transition-colors"
+                                                        aria-label={`Portal login for ${person.name}`}
+                                                        title="Customer portal login"
+                                                    >
+                                                        <KeyRound size={16} className="text-muted-foreground" />
+                                                    </button>
+                                                )}
                                                 {canWrite && (<>
                                                 <button
                                                     type="button"
@@ -301,6 +314,10 @@ export const Customers = () => {
             </Modal>
 
             {/* Delete */}
+            <Modal isOpen={loginTarget !== null} onClose={() => setLoginTarget(null)} title={loginTarget ? `Portal login: ${loginTarget.name}` : ''} maxWidth="md">
+                {loginTarget && <PortalLoginPanel key={loginTarget.id} customer={loginTarget} onDone={() => setLoginTarget(null)} />}
+            </Modal>
+
             <Modal isOpen={deleteTarget !== null} onClose={closeDelete} title="Delete Customer" maxWidth="md">
                 {deleteTarget && (
                     <div className="space-y-4">

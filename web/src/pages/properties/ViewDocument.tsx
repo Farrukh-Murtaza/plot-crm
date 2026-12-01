@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, ExternalLink, File, FileImage, FileText, Trash2 } from 'lucide-react';
+import { Download, ExternalLink, File, FileImage, FileText, Share2, Trash2 } from 'lucide-react';
 import { Button, Modal } from '../../components/ui';
 import { fetchDocumentFile } from '../../api/queries';
 import { errorMessage } from '../../api/client';
@@ -11,6 +11,8 @@ interface ViewDocumentModalProps {
     onClose: () => void;
     /** Shown only to users who may delete documents. */
     onDelete?: (doc: Document) => void;
+    /** Shown only to users who may change documents. */
+    onToggleShare?: (doc: Document) => void;
     deleting?: boolean;
     deleteError?: string | null;
 }
@@ -28,7 +30,7 @@ const fileSize = (bytes?: number | null) =>
  * The API needs the access token, so files are fetched as a Blob and opened
  * from a temporary object URL rather than linked directly.
  */
-export const ViewDocumentModal = ({ document: doc, onClose, onDelete, deleting, deleteError }: ViewDocumentModalProps) => {
+export const ViewDocumentModal = ({ document: doc, onClose, onDelete, onToggleShare, deleting, deleteError }: ViewDocumentModalProps) => {
     const [busy, setBusy] = useState<'view' | 'download' | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -73,7 +75,19 @@ export const ViewDocumentModal = ({ document: doc, onClose, onDelete, deleting, 
                     <div className="space-y-1 text-sm text-muted-foreground">
                         <p>{doc.type}{doc.size ? ` · ${fileSize(doc.size)}` : ''}</p>
                         <p>Uploaded {formatDate(doc.uploadedAt)}{doc.uploadedBy ? ` by ${doc.uploadedBy}` : ''}</p>
+                        <p className={doc.sharedWithOwner ? 'text-success' : ''}>
+                            {doc.sharedWithOwner ? "Shared with the plot's owner (customer portal)" : 'Office only'}
+                        </p>
                     </div>
+                    {onToggleShare && (
+                        <button
+                            type="button"
+                            onClick={() => onToggleShare(doc)}
+                            className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+                        >
+                            <Share2 size={14} /> {doc.sharedWithOwner ? 'Stop sharing with the owner' : 'Share with the owner'}
+                        </button>
+                    )}
 
                     {(error || deleteError) && (
                         <p role="alert" className="mt-4 text-sm text-danger">{error || deleteError}</p>
