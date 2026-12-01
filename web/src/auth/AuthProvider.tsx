@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useQueryClient } from '@tanstack/react-query';
 import { refreshSession, setSessionListener, type AuthUser } from '../api/client';
 import * as authApi from '../api/auth';
+import { loadSettings } from '../data/settings';
 import { AuthContext, type AuthState, type Permission } from './AuthContext';
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
@@ -23,6 +24,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }, [queryClient]);
 
     const can = useCallback((permission: Permission) => !!user?.permissions.includes(permission), [user]);
+
+    // Company details and booking defaults come from the server once per signed-in user.
+    const canReadSettings = !!user?.permissions.includes('properties:read');
+    useEffect(() => {
+        if (canReadSettings) loadSettings().catch(() => { /* keep this browser's copy */ });
+    }, [user?.id, canReadSettings]);
 
     const signIn = useCallback(async (identifier: string, password: string, rememberMe: boolean) => {
         queryClient.clear();
