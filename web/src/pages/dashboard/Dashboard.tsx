@@ -1,4 +1,4 @@
-import { Building2, CircleDollarSign, Clock, House, Users } from 'lucide-react';
+import { Building2, CircleDollarSign, Clock, House, LayoutDashboard, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { StatCard } from '../../components/ui/StatCard';
@@ -14,7 +14,7 @@ export const Dashboard = () => {
     const value = (n: number | undefined) => (isLoading || n === undefined ? '…' : n.toLocaleString('en-PK'));
 
     return (
-        <DashboardLayout>
+        <DashboardLayout title="Dashboard" icon={LayoutDashboard}>
             <div className="mb-8">
                 <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
                 <p className="mt-1 text-sm text-muted-foreground">

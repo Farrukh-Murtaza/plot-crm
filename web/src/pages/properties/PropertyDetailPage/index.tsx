@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useTheme } from '../../../context/useTheme';
+import { Home, Printer } from 'lucide-react';
 import { useAuth } from '../../../auth/useAuth';
 import { errorMessage } from '../../../api/client';
 import {
@@ -19,8 +19,8 @@ import type { PaymentFilter } from '../../../constants/payment';
 import { nomineeToPerson } from '../../../utils/person';
 import { Button } from '../../../components/ui';
 import { FullPageSpinner } from '../../../auth/RequireAuth';
+import { DashboardLayout } from '../../../components/layout/DashboardLayout';
 
-import { PropertyHeader } from './PropertyHeader';
 import { PropertyOverview } from './PropertyOverview';
 import { OwnerInformation } from './OwnerInformation';
 import { PaymentHistoryCard } from './PaymentSection/PaymentHistoryCard';
@@ -35,8 +35,7 @@ type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote'
 export const PropertyDetailPage = () => {
     const navigate = useNavigate();
     const { id } = useParams<{ id: string }>();
-    const { theme, toggleTheme } = useTheme();
-    const { user, can, signOut } = useAuth();
+    const { can } = useAuth();
 
     const { data: property, isLoading, error: loadError } = usePropertyDetail(id);
 
@@ -108,18 +107,23 @@ export const PropertyDetailPage = () => {
         addNote.mutate({ propertyId: id, content: content.trim() }, { onSuccess: closeModal });
 
     return (
-        <div className="min-h-screen bg-background">
-            <PropertyHeader
-                propertyNumber={property.number}
-                userEmail={user?.name}
-                theme={theme}
-                onBack={() => navigate(-1)}
-                onToggleTheme={toggleTheme}
-                onPrint={() => window.print()}
-                onLogout={() => void signOut()}
-            />
-
-            <main className="container mx-auto px-4 py-8">
+        <DashboardLayout
+            title={`Property #${property.number} Details`}
+            icon={Home}
+            onBack={() => navigate(-1)}
+            actions={
+                <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="p-2 rounded-lg hover:bg-muted transition-colors"
+                    aria-label="Print property details"
+                    title="Print"
+                >
+                    <Printer size={18} className="text-muted-foreground" />
+                </button>
+            }
+        >
+            <div>
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     {/* Main Column */}
                     <div className="lg:col-span-2 space-y-6">
@@ -177,7 +181,7 @@ export const PropertyDetailPage = () => {
                         />
                     </div>
                 </div>
-            </main>
+            </div>
 
             <PropertyActionModals
                 property={property}
@@ -199,7 +203,7 @@ export const PropertyDetailPage = () => {
                 selectedDocument={selectedDocument}
                 onCloseDocument={() => setSelectedDocument(null)}
             />
-        </div>
+        </DashboardLayout>
     );
 };
 

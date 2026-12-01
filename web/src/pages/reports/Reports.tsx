@@ -50,7 +50,7 @@ export const Reports = () => {
     };
 
     return (
-        <DashboardLayout>
+        <DashboardLayout title="Reports" icon={BarChart3}>
             <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center print:hidden">
                 <div>
                     <h1 className="text-3xl font-bold text-foreground">Reports</h1>

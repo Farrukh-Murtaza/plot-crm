@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Building2, KeyRound, LogOut } from 'lucide-react';
+import { Building2, KeyRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../../api/client';
 import { day, num } from '../../api/mappers';
 import type { ApiPayment, ApiSummary, PlotRef } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { Card } from '../../components/ui';
-import { ThemeToggle } from '../../components/ui/ThemeToggle';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { PaymentStatusBadge, PropertyStatusBadge } from '../../components/badges';
 import type { PropertyStatus } from '../../constants/property';
 import { formatCurrency, formatDate } from '../../utils/helper';
@@ -30,30 +30,22 @@ const plotName = (p: PlotRef) => `Plot ${p.block ? `${p.block}-` : ''}${p.number
  * Full schedule and printable slips come in Phase 5.
  */
 export const MyPlots = () => {
-    const { user, signOut } = useAuth();
+    const { user } = useAuth();
     const plots = useQuery({ queryKey: ['me', 'properties'], queryFn: () => api.get<MyPlot[]>('/me/properties') });
     const payments = useQuery({ queryKey: ['me', 'payments'], queryFn: () => api.get<MyPayment[]>('/me/payments') });
 
     return (
-        <div className="min-h-screen bg-background">
-            <nav className="border-b border-border bg-card">
-                <div className="container mx-auto flex h-16 items-center justify-between px-4">
-                    <span className="flex items-center gap-2 text-lg font-bold text-foreground">
-                        <Building2 size={20} className="text-primary" /> My Plots
-                    </span>
-                    <div className="flex items-center gap-2">
-                        <ThemeToggle />
-                        <Link to="/change-password" className="rounded-lg p-2 hover:bg-muted" title="Change password">
-                            <KeyRound size={18} className="text-muted-foreground" />
-                        </Link>
-                        <button type="button" onClick={() => void signOut()} className="rounded-lg p-2 hover:bg-muted" title="Sign out">
-                            <LogOut size={18} className="text-muted-foreground" />
-                        </button>
-                    </div>
-                </div>
-            </nav>
-
-            <main className="container mx-auto space-y-8 px-4 py-8">
+        <DashboardLayout
+            hideSidebar
+            title="My Plots"
+            icon={Building2}
+            actions={
+                <Link to="/change-password" className="rounded-lg p-2 hover:bg-muted" title="Change password" aria-label="Change password">
+                    <KeyRound size={18} className="text-muted-foreground" />
+                </Link>
+            }
+        >
+            <div className="container mx-auto space-y-8">
                 <h1 className="text-2xl font-bold text-foreground">Assalam-o-Alaikum, {user?.name}</h1>
 
                 <section className="grid gap-4 md:grid-cols-2">
@@ -117,8 +109,8 @@ export const MyPlots = () => {
                         </table>
                     </div>
                 </Card>
-            </main>
-        </div>
+            </div>
+        </DashboardLayout>
     );
 };
 

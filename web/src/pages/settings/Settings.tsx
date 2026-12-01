@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import { RotateCcw, Save, Settings as SettingsIcon } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
 import { DEFAULT_SETTINGS, resetSettings, saveSettings, useSettings } from '../../data/settings';
@@ -84,7 +84,7 @@ export const Settings = () => {
     };
 
     return (
-        <DashboardLayout>
+        <DashboardLayout title="Settings" icon={SettingsIcon}>
             <div className="mb-8">
                 <h1 className="text-3xl font-bold text-foreground">Settings</h1>
                 <p className="mt-1 text-sm text-muted-foreground">Company details and the defaults used across the app. For now these are saved in this browser only.</p>
