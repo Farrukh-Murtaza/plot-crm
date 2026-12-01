@@ -7,6 +7,12 @@ const EnvSchema = z.object({
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
     PORT: z.coerce.number().int().positive().default(4000),
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (see .env.example)'),
+    /**
+     * Max database connections. Leave unset for a normal Postgres (pg default: 10).
+     * Set to 1 for the local `prisma dev` server: it mixes up parameterised queries
+     * arriving on several connections at once ("bind message supplies N parameters").
+     */
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
     CORS_ORIGIN: z.string().default('http://localhost:5173'),
     /** Set when running behind a reverse proxy (nginx, Railway…) so client IPs are correct. */
     TRUST_PROXY: z.stringbool().default(false),
