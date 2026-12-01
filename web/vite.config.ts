@@ -11,10 +11,10 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] })
   ],
   server: {
-    // The API runs on :4000. Proxying keeps it same-origin, so the httpOnly
-    // refresh cookie works without CORS credentials in development.
+    // The API runs on :4000 (override with API_PROXY_TARGET). Proxying keeps it
+    // same-origin, so the httpOnly refresh cookie works without CORS credentials.
     proxy: {
-      '/api': 'http://localhost:4000',
+      '/api': process.env.API_PROXY_TARGET ?? 'http://localhost:4000',
     },
   },
 })

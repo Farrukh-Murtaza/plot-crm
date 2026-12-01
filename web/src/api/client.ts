@@ -83,17 +83,30 @@ async function raw(path: string, init: RequestInit = {}): Promise<Response> {
     return fetch(`${BASE}${path}`, { ...init, headers, credentials: 'include' });
 }
 
+const REFRESH_RETRIES = 2;
+
 /** Uses the refresh cookie to get a new access token. Resolves null if not signed in. */
 export function refreshSession(): Promise<Session | null> {
     refreshing ??= (async () => {
         try {
-            const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
-            const session = res.ok ? ((await res.json()) as Session) : null;
-            applySession(session);
-            return session;
-        } catch {
-            applySession(null);
-            return null;
+            // Only a 401 means "not signed in". A server error or a dropped connection is
+            // retried, so a passing hiccup doesn't sign the user out.
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+                    if (res.ok || res.status < 500 || attempt >= REFRESH_RETRIES) {
+                        const session = res.ok ? ((await res.json()) as Session) : null;
+                        applySession(session);
+                        return session;
+                    }
+                } catch {
+                    if (attempt >= REFRESH_RETRIES) {
+                        applySession(null);
+                        return null;
+                    }
+                }
+                await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+            }
         } finally {
             refreshing = null;
         }
