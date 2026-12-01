@@ -3,7 +3,7 @@ import { idParam } from '../../lib/params.js';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { notFound, unprocessable } from '../../lib/errors.js';
-import { authenticate, requirePermission } from '../../middleware/auth.js';
+import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { getPropertyDetail } from './properties.service.js';
 
 const STATUSES = ['available', 'sold', 'reserved', 'pending'] as const;
@@ -84,6 +84,13 @@ propertiesRouter.get('/:id', requirePermission('properties:read'), async (req, r
 
 propertiesRouter.post('/', requirePermission('properties:write'), async (req, res) => {
     res.status(201).json(await prisma.property.create({ data: PropertyBody.parse(req.body) }));
+});
+
+propertiesRouter.post('/:id/notes', requirePermission('properties:write'), async (req, res) => {
+    const { content } = z.object({ content: z.string().trim().min(1).max(5000) }).parse(req.body);
+    const property = await prisma.property.findUnique({ where: { id: idParam(req) }, select: { id: true } });
+    if (!property) throw notFound('Property');
+    res.status(201).json(await prisma.note.create({ data: { propertyId: property.id, content, createdBy: currentUser(req).name } }));
 });
 
 /** Plot details. Status changes on sale/transfer happen through /sale; here only available ↔ pending. */
