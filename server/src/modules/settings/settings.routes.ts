@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { moneySchema } from '../../lib/money.js';
-import { authenticate, requirePermission } from '../../middleware/auth.js';
+import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
+import { hasPermission } from '../../auth/permissions.js';
+import { AppError } from '../../lib/errors.js';
 
 const percent = moneySchema.refine((v) => Number(v) <= 100, 'Must be 0–100 (%)');
 
@@ -30,9 +32,18 @@ const DEFAULTS = {
 export const settingsRouter = Router();
 settingsRouter.use(authenticate);
 
-/** Any staff member: the booking form and receipts need these. */
-settingsRouter.get('/', requirePermission('properties:read'), async (_req, res) => {
-    res.json(await prisma.settings.upsert({ where: { id: 1 }, update: {}, create: DEFAULTS }));
+/** Staff get everything (the booking form needs the defaults); customers only the company's name and contact details. */
+settingsRouter.get('/', async (req, res) => {
+    const { role } = currentUser(req);
+    const settings = await prisma.settings.upsert({ where: { id: 1 }, update: {}, create: DEFAULTS });
+    if (hasPermission(role, 'properties:read')) {
+        res.json(settings);
+    } else if (hasPermission(role, 'portal:self')) {
+        const { companyName, companyPhone, companyEmail, companyAddress } = settings;
+        res.json({ companyName, companyPhone, companyEmail, companyAddress });
+    } else {
+        throw new AppError(403, 'Not allowed');
+    }
 });
 
 settingsRouter.put('/', requirePermission('settings:manage'), async (req, res) => {
