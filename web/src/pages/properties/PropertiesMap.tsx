@@ -22,6 +22,7 @@ import type { PropertyDetail } from '../../types/types';
 import { EditPropertyForm } from '../../forms';
 import { STATUS_OPTIONS } from '../../constants/property';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { formatDate } from '../../utils/helper';
 
 /** "Block A • Street 4 • 40 ft road", skipping parts the plot doesn't have. */
 const plotLocation = (p: PropertyDetail) =>
@@ -385,11 +386,7 @@ const PropertiesMap: React.FC = () => {
                                     {selectedProperty.financialData?.bookingDate && (
                                         <p className="mt-2 text-xs text-muted-foreground">
                                             Booked on:{' '}
-                                            {new Date(selectedProperty.financialData.bookingDate).toLocaleDateString('en-PK', {
-                                                day: '2-digit',
-                                                month: 'long',
-                                                year: 'numeric',
-                                            })}
+                                            {formatDate(selectedProperty.financialData.bookingDate)}
                                         </p>
                                     )}
                                 </div>

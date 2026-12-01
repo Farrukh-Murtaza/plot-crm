@@ -1,3 +1,4 @@
+import { formatDateTime } from '../utils/helper';
 /**
  * API responses → the view types the existing components already use.
  * Keeping this in one place means components don't care about string money,
@@ -156,7 +157,7 @@ export const fromDetail = (p: ApiPropertyDetail): PropertyDetail => ({
     nomineePerson: p.nomineePerson ? toPerson(p.nomineePerson) : undefined,
     payments: p.payments.map(toPayment),
     documents: (p.documents ?? []).map((d) => ({ ...d, uploadedAt: day(d.uploadedAt)! })),
-    notes: (p.notes ?? []).map((n) => ({ ...n, createdAt: new Date(n.createdAt).toLocaleString('en-PK') })),
+    notes: (p.notes ?? []).map((n) => ({ ...n, createdAt: formatDateTime(n.createdAt) })),
     installmentPlan: toInstallmentPlan(p.id, p.installmentPlan, p.summary),
     financialData: toFinancialData(p.id, p.financials, p.summary),
     schedule: p.summary.schedule,
