@@ -19,36 +19,47 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { TextField } from '../../components/ui/TextField';
 import { Select } from '../../components/ui/Select';
-import { saveProperty, useProperties } from '../../data/store';
+import { useBookProperty, usePropertyDetail, usePropertyList } from '../../api/queries';
+import type { BookingInput } from '../../api/types';
+import { errorMessage } from '../../api/client';
+import { useAuth } from '../../auth/useAuth';
 import type { PropertyDetail } from '../../types/types';
 import { EditPropertyForm } from '../../forms';
 import { STATUS_OPTIONS } from '../../constants/property';
+
+/** "Block A • Street 4 • 40 ft road", skipping parts the plot doesn't have. */
+const plotLocation = (p: PropertyDetail) =>
+    [p.block && `Block ${p.block}`, p.street && `Street ${p.street}`, p.isCorner && 'Corner', p.isParkFace && 'Park face', p.isFortyFeet && '40 ft road']
+        .filter(Boolean)
+        .join(' • ') || `${p.dimensions.width} × ${p.dimensions.length} ft`;
 
 const PropertiesMap: React.FC = () => {
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
 
-    const properties = useProperties();
+    const { user, can, signOut } = useAuth();
+    const { data: properties = [], isLoading, error: loadError } = usePropertyList();
+    const bookProperty = useBookProperty();
 
-    const [selectedProperty, setSelectedProperty] = useState<PropertyDetail | null>(null);
+    const [selectedId, setSelectedId] = useState<string | null>(null);
+    // The list only has the total price; the modal needs paid / pending, so load the detail.
+    const listRow = properties.find((p) => p.id === selectedId) ?? null;
+    const { data: selectedDetail } = usePropertyDetail(selectedId ?? undefined);
+    const selectedProperty = selectedDetail ?? listRow;
+    const setSelectedProperty = (p: PropertyDetail | null) => setSelectedId(p?.id ?? null);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState<string>('all');
     const [filterBlock, setFilterBlock] = useState<string>('all');
     const [bookingProperty, setBookingProperty] = useState<PropertyDetail | null>(null);
 
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
-
-    const handleLogout = () => {
-        localStorage.removeItem('user');
-        navigate('/');
-    };
+    const handleLogout = () => void signOut();
 
     // ---------- Unique blocks for filter ----------
     const blockOptions = useMemo(() => {
         const uniqueBlocks = new Set(properties.map((p) => p.block));
         return [
             { value: 'all', label: 'All Blocks' },
-            ...Array.from(uniqueBlocks).map((b) => ({
+            ...Array.from(uniqueBlocks).filter(Boolean).map((b) => ({
                 value: b,
                 label: `Block ${b}`,
             })),
@@ -139,10 +150,23 @@ const PropertiesMap: React.FC = () => {
         }).format(amount);
 
     // Called by EditPropertyForm (mode="book") on submit — replaces the old dead handleBook.
-    const handleBookingSave = (updated: PropertyDetail) => {
-        saveProperty(updated);
+    const handleBookingSave = (data: { mode: 'book'; input: BookingInput } | { mode: 'edit' }) => {
+        if (data.mode !== 'book' || !bookingProperty) return;
+        bookProperty.mutate(
+            { propertyId: bookingProperty.id, input: data.input },
+            {
+                onSuccess: () => {
+                    const id = bookingProperty.id;
+                    setBookingProperty(null);
+                    navigate(`/properties/${id}`);
+                },
+            },
+        );
+    };
+
+    const closeBooking = () => {
         setBookingProperty(null);
-        setSelectedProperty(null);
+        bookProperty.reset();
     };
 
     return (
@@ -186,7 +210,7 @@ const PropertiesMap: React.FC = () => {
                             <div className="flex items-center gap-2">
                                 <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center">
                                     <span className="text-sm font-semibold text-primary">
-                                        {user.email?.[0]?.toUpperCase() || 'U'}
+                                        {user?.name?.[0]?.toUpperCase() || 'U'}
                                     </span>
                                 </div>
                                 <button
@@ -207,7 +231,7 @@ const PropertiesMap: React.FC = () => {
                 {/* Header */}
                 <div className="mb-8">
                     <h1 className="text-2xl font-bold text-foreground">
-                        Available Properties
+                        Properties
                     </h1>
                     <p className="text-muted-foreground mt-1">
                         {filteredProperties.length} properties found
@@ -261,7 +285,13 @@ const PropertiesMap: React.FC = () => {
                 </div>
 
                 {/* Property Cards Grid */}
-                {filteredProperties.length === 0 ? (
+                {loadError ? (
+                    <div className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+                        Couldn't load plots: {errorMessage(loadError)}
+                    </div>
+                ) : isLoading ? (
+                    <p className="py-12 text-center text-muted-foreground">Loading plots…</p>
+                ) : filteredProperties.length === 0 ? (
                     <div className="text-center py-12">
                         <Home size={48} className="mx-auto text-muted-foreground mb-4" />
                         <h3 className="text-lg font-medium text-foreground">No properties found</h3>
@@ -291,7 +321,7 @@ const PropertiesMap: React.FC = () => {
                                                 Property #{property.number}
                                             </h3>
                                             <p className="text-sm text-muted-foreground">
-                                                Block {property.block} • Street {property.street}
+                                                {plotLocation(property)}
                                             </p>
                                         </div>
                                         <div
@@ -347,7 +377,7 @@ const PropertiesMap: React.FC = () => {
                         <div className="mb-6">
                             <div className="flex items-center justify-between mb-2">
                                 <p className="text-sm text-muted-foreground">
-                                    Block {selectedProperty.block} • Street {selectedProperty.street}
+                                    {plotLocation(selectedProperty)}
                                 </p>
                                 <span
                                     className={`
@@ -440,7 +470,7 @@ const PropertiesMap: React.FC = () => {
                             >
                                 View Full Details
                             </Button>
-                            {selectedProperty.status === 'available' && (
+                            {selectedProperty.status === 'available' && can('sales:write') && (
                                 <Button
                                     variant="secondary"
                                     className="flex-1"
@@ -461,7 +491,7 @@ const PropertiesMap: React.FC = () => {
             <Modal
                 title={`Book Property #${bookingProperty?.number}`}
                 isOpen={!!bookingProperty}
-                onClose={() => setBookingProperty(null)}
+                onClose={closeBooking}
                 maxWidth="3xl"
             >
                 {bookingProperty && (
@@ -469,7 +499,9 @@ const PropertiesMap: React.FC = () => {
                         mode="book"
                         initialData={bookingProperty}
                         onSave={handleBookingSave}
-                        onCancel={() => setBookingProperty(null)}
+                        onCancel={closeBooking}
+                        isLoading={bookProperty.isPending}
+                        error={bookProperty.error ? errorMessage(bookProperty.error) : null}
                     />
                 )}
             </Modal>

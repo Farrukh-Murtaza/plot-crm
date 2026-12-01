@@ -5,6 +5,7 @@ import type { ReportType } from '../constants/report';
 import type { PaymentType, PaymentMethod, PaymentStatus } from '../constants/payment';
 import type { PropertyStatus } from '../constants/property';
 import type { InstallmentType } from '../utils/installments';
+import type { ApiTransfer, ScheduleRow } from '../api/types';
 
 /* -------------------------------------------------------------------------- */
 /*                                  COMMON                                    */
@@ -191,6 +192,8 @@ export interface Property {
     };
     isParkFace: boolean;
     isCorner: boolean;
+    /** Faces a 40-ft road. */
+    isFortyFeet?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -232,6 +235,11 @@ export interface PropertyDetail extends Property {
 
     installmentPlan?: InstallmentPlan;
     financialData?: PropertyFinancialData,
+
+    /** Installment-by-installment status, computed by the server. */
+    schedule?: ScheduleRow[];
+    /** Resale history, newest first. */
+    transfers?: ApiTransfer[];
 }
 
 

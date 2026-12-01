@@ -4,7 +4,8 @@ import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal } from '../../components/ui';
 import { REPORT_TYPES } from '../../constants/report';
 import { deleteReport, saveReport, useSavedReports } from '../../data/reports';
-import { useProperties } from '../../data/store';
+import { usePortfolio } from '../../api/queries';
+import { errorMessage } from '../../api/client';
 import type { SavedReport } from '../../types/types';
 import { formatDate } from '../../utils/helper';
 import { downloadCsv, runReport } from '../../utils/reports';
@@ -22,7 +23,8 @@ const filterSummary = (report: SavedReport) => {
 
 export const Reports = () => {
     const reports = useSavedReports();
-    const properties = useProperties();
+    // Live data from the server; the report rows are computed from it in the browser.
+    const { data: properties = [], isLoading: loadingData, error: dataError } = usePortfolio();
 
     const [selectedId, setSelectedId] = useState<string | null>(null);
     // null = closed, 'new' = create, SavedReport = edit
@@ -105,7 +107,11 @@ export const Reports = () => {
 
                 {/* Result */}
                 <div className="lg:col-span-3">
-                    {selected && result ? (
+                    {dataError ? (
+                        <Card className="p-6 text-sm text-danger">Couldn't load data: {errorMessage(dataError)}</Card>
+                    ) : loadingData ? (
+                        <Card className="p-6 text-sm text-muted-foreground">Loading data…</Card>
+                    ) : selected && result ? (
                         <Card className="p-6">
                             <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                                 <div>

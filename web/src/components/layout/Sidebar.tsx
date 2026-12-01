@@ -4,11 +4,15 @@ import {
     ChevronLeft,
     ChevronRight,
     Home,
+    KeyRound,
     LayoutDashboard,
+    LogOut,
     Settings,
     Users,
 } from "lucide-react";
 import { SidebarNavItem } from "./SidebarNavItem";
+import { useAuth } from "../../auth/useAuth";
+import type { Permission } from "../../auth/AuthContext";
 
 interface SidebarProps {
     collapsed: boolean;
@@ -19,6 +23,8 @@ interface NavItem {
     label: string;
     icon: React.ElementType;
     href: string;
+    /** Hidden unless the user has this permission (the server enforces it too). */
+    permission?: Permission;
 }
 
 const navigation: NavItem[] = [
@@ -31,16 +37,19 @@ const navigation: NavItem[] = [
         label: "Properties",
         icon: Building2,
         href: "/properties",
+        permission: "properties:read",
     },
     {
         label: "Customers",
         icon: Users,
         href: "/customers",
+        permission: "customers:read",
     },
     {
         label: "Reports",
         icon: BarChart3,
         href: "/reports",
+        permission: "reports:read",
     },
 ];
 
@@ -48,6 +57,9 @@ export const Sidebar = ({
     collapsed,
     onToggle,
 }: SidebarProps) => {
+    const { user, can, signOut } = useAuth();
+    const items = navigation.filter((item) => !item.permission || can(item.permission));
+
     return (
         <aside
             className={`
@@ -132,7 +144,7 @@ export const Sidebar = ({
 
             {/* Navigation */}
             <nav className="flex-1 space-y-1 p-3">
-                {navigation.map((item) => (
+                {items.map((item) => (
                     <SidebarNavItem
                         key={item.label}
                         label={item.label}
@@ -145,13 +157,41 @@ export const Sidebar = ({
             </nav>
 
             {/* Bottom Navigation */}
-            <div className="border-t border-border p-3">
+            <div className="border-t border-border p-3 space-y-1">
+                {can("settings:manage") && (
+                    <SidebarNavItem
+                        label="Settings"
+                        icon={Settings}
+                        to="/settings"
+                        collapsed={collapsed}
+                    />
+                )}
                 <SidebarNavItem
-                    label="Settings"
-                    icon={Settings}
-                    to="/settings"
+                    label="Change Password"
+                    icon={KeyRound}
+                    to="/change-password"
                     collapsed={collapsed}
                 />
+
+                {user && !collapsed && (
+                    <div className="px-3 pt-2 text-xs text-muted-foreground">
+                        <p className="truncate font-medium text-foreground">{user.name}</p>
+                        <p className="capitalize">{user.role.toLowerCase()}</p>
+                    </div>
+                )}
+                <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    title="Sign out"
+                    className={`
+                        flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium
+                        text-muted-foreground transition-colors hover:bg-muted hover:text-foreground
+                        ${collapsed ? "justify-center" : ""}
+                    `}
+                >
+                    <LogOut size={20} />
+                    {!collapsed && "Sign out"}
+                </button>
 
                 {/* Expand button when collapsed */}
                 {collapsed && (

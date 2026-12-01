@@ -4,18 +4,15 @@ import { Button } from '../components/ui/Button';
 import { TextField } from '../components/ui/TextField';
 import { Select } from '../components/ui/Select';
 import { addMonthsISO, FREQUENCY_MONTHS, type InstallmentFrequency } from '../utils/installments';
-import { formatCurrency } from '../utils/helper';
+import { formatCurrency, newReceiptNo, todayISO } from '../utils/helper';
 import { emptyNominee, emptyPerson, nomineeToPerson } from '../utils/person';
 import { getSettings } from '../data/settings';
-import type {
-    InstallmentPlan,
-    NomineeDraft,
-    Payment,
-    Person,
-    Property,
-    PropertyDetail,
-    PropertyFinancialData,
-} from '../types/types';
+import type { NomineeDraft, Person, Property, PropertyDetail } from '../types/types';
+import type { BookingInput, SaleTerms } from '../api/types';
+import { toPersonInput } from '../api/mappers';
+import { searchCustomers } from '../api/queries';
+import { PAYMENT_METHODS, type PaymentMethod } from '../constants/payment';
+import { AsyncSelect } from '../components/ui/AsyncSelect';
 import { PersonFields } from './PersonFields';
 import { NomineeFields } from './NomineeFields';
 
@@ -41,16 +38,27 @@ type PropertyFormState = Property & {
     planStartDate: string;
     owner: Person;
     nominee: NomineeDraft | null;
+    bookingDate: string;
+    /** Down payment handed over now: record it with a receipt. */
+    receiveDownPayment: boolean;
+    receiptNo: string;
+    receiptMethod: PaymentMethod;
 };
 
 interface EditPropertyFormProps {
     initialData: PropertyDetail;
-    onSave: (data: PropertyDetail) => void;
+    /** 'book': the sale request. 'edit': the new price / plan. The server recomputes the totals. */
+    onSave: (data: { mode: 'book'; input: BookingInput } | { mode: 'edit'; terms: SaleTerms }) => void;
+    /** Server error to show above the buttons. */
+    error?: string | null;
     onCancel: () => void;
     isLoading?: boolean;
     /** 'edit' = update an already-booked property. 'book' = first-time booking, adds the Buyer + Nominee step. */
     mode?: 'edit' | 'book';
 }
+
+/** People returned by the buyer search, so picking one fills the form without another request. */
+const buyerCache = new Map<string, Person>();
 
 const ReadOnlyField: React.FC<{ label: string; value: string | number }> = ({ label, value }) => (
     <div>
@@ -92,6 +100,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     onCancel,
     isLoading = false,
     mode = 'edit',
+    error: serverError,
 }) => {
     const isBooking = mode === 'book';
 
@@ -116,8 +125,12 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             cornerCharges: Number(finance?.cornerCharges) || (initialData.isCorner ? settings.defaultCornerPremium : 0),
             installmentType: plan?.installmentType ?? settings.defaultInstallmentType,
             planYears: Number(plan?.planYears) || settings.defaultPlanYears,
-            planStartDate: plan?.planStartDate || new Date().toISOString().slice(0, 10),
+            planStartDate: plan?.planStartDate || todayISO(),
             owner: initialData.owner ?? emptyPerson(),
+            bookingDate: todayISO(),
+            receiveDownPayment: true,
+            receiptNo: newReceiptNo(settings.receiptPrefix),
+            receiptMethod: 'cash',
             nominee: initialData.nomineePerson && initialData.nominee
                 ? {
                     person: initialData.nomineePerson,
@@ -158,7 +171,8 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         return rate + rate * (cornerPct / 100) + rate * (parkPct / 100);
     }, [formData.ratePerMarla, formData.isCorner, formData.cornerCharges, formData.isParkFace, formData.parkFaceCharges]);
 
-    const totalAmount = useMemo(() => (Number(formData.size) || 0) * newMarlaRate, [newMarlaRate, formData.size]);
+    // Rounded to whole rupees, as the server does.
+    const totalAmount = useMemo(() => Math.round((Number(formData.size) || 0) * newMarlaRate), [newMarlaRate, formData.size]);
 
     // ---------- Installment plan calculation ----------
     const frequencyMonths = FREQUENCY_MONTHS[formData.installmentType];
@@ -173,7 +187,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         [formData.planYears, frequencyMonths]
     );
 
-    const installmentAmount = totalInstallments > 0 ? remainingAmount / totalInstallments : 0;
+    const installmentAmount = totalInstallments > 0 ? Math.round(remainingAmount / totalInstallments) : 0;
 
     const paidInstallments = isBooking ? 0 : (initialData.installmentPlan?.paidInstallments ?? 0);
 
@@ -204,12 +218,26 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
 
     const validateStep = (): string | null => {
         if (currentStepLabel === 'Buyer Details') {
-            if (!formData.owner.name.trim() || !formData.owner.phone.trim()) {
-                return 'Owner name and phone are required to continue.';
+            if (!formData.owner.id) {
+                const o = formData.owner;
+                if (!o.name.trim() || !o.phone.trim() || !o.cnic.trim() || !o.fatherHusbandName.trim() || !o.address.trim()) {
+                    return 'Buyer name, CNIC, father/husband name, phone and address are required.';
+                }
             }
+            if (formData.nominee && (!formData.nominee.person.name.trim() || !formData.nominee.person.cnic.trim() || !formData.nominee.person.phone.trim())) {
+                return 'Nominee name, CNIC and phone are required (or remove the nominee).';
+            }
+        }
+        if (currentStepLabel === 'Pricing & Features') {
+            if (!(Number(formData.ratePerMarla) > 0)) return 'Enter the rate per marla.';
         }
         if (currentStepLabel === 'Installment Plan') {
             if (!formData.planStartDate) return 'Plan start date is required.';
+            if (formData.downPayment > totalAmount) return 'Down payment cannot be more than the total price.';
+            if (remainingAmount > 0 && totalInstallments === 0) return 'Choose a plan duration, or make the down payment the full price.';
+            if (isBooking && formData.receiveDownPayment && formData.downPayment > 0 && !formData.receiptNo.trim()) {
+                return 'Enter the receipt number for the down payment.';
+            }
         }
         return null;
     };
@@ -241,86 +269,41 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         }
         setError(null);
 
-        const today = new Date().toISOString().slice(0, 10);
-
-        // People: a new buyer / nominee gets an id here so ownership can point at it.
-        const owner: Person | undefined = isBooking
-            ? { ...formData.owner, id: formData.owner.id ?? crypto.randomUUID() }
-            : initialData.owner;
-
-        const nomineeDraft = isBooking ? formData.nominee : null;
-        const nomineePerson: Person | undefined = nomineeDraft?.person.name.trim()
-            ? { ...nomineeToPerson(nomineeDraft), id: nomineeDraft.person.id ?? crypto.randomUUID() }
-            : isBooking ? undefined : initialData.nomineePerson;
-
-        const totalPaid = isBooking ? formData.downPayment : (initialData.financialData?.totalPaid ?? 0);
-
-        const financialData: PropertyFinancialData = {
-            ...initialData.financialData,
-            propertyId: initialData.id,
-            ratePerMarla: formData.ratePerMarla,
-            totalAmount,
-            downPayment: formData.downPayment,
-            parkFaceCharges: formData.parkFaceCharges,
-            cornerCharges: formData.cornerCharges,
-            bookingDate: isBooking ? today : initialData.financialData?.bookingDate,
-            totalPaid,
-            pendingAmount: Math.max(totalAmount - totalPaid, 0),
-        };
-
-        const installmentPlan: InstallmentPlan = {
-            id: initialData.installmentPlan?.id ?? crypto.randomUUID(),
-            propertyId: initialData.id,
+        const terms: SaleTerms = {
+            ratePerMarla: Number(formData.ratePerMarla),
+            cornerCharges: formData.isCorner ? Number(formData.cornerCharges) || 0 : 0,
+            parkFaceCharges: formData.isParkFace ? Number(formData.parkFaceCharges) || 0 : 0,
+            downPayment: Number(formData.downPayment) || 0,
             installmentType: formData.installmentType,
-            planYears: formData.planYears,
+            planYears: Number(formData.planYears) || 0,
             planStartDate: formData.planStartDate,
-            totalInstallments,
-            paidInstallments,
-            pendingInstallments,
-            installmentAmount,
-            nextDueDate: nextDue?.date,
-            nextDueAmount: nextDue?.amount,
         };
 
-        const bookingPayment: Payment[] = isBooking && formData.downPayment > 0
-            ? [{
-                id: crypto.randomUUID(),
-                propertyId: initialData.id,
-                date: today,
-                description: 'Booking / Down Payment',
-                receiptNo: '',
-                amount: formData.downPayment,
-                type: 'booking',
-                status: 'paid',
-                method: 'cash',
-                notes: '',
-            }]
-            : [];
+        if (!isBooking) {
+            onSave({ mode: 'edit', terms });
+            return;
+        }
+
+        const nominee = formData.nominee?.person.name.trim() ? formData.nominee : null;
+        const nomineePerson = nominee ? nomineeToPerson(nominee) : null;
 
         onSave({
-            ...initialData,
-            status: isBooking ? 'reserved' : initialData.status,
-            owner,
-            ownership: isBooking && owner
-                ? { id: crypto.randomUUID(), propertyId: initialData.id, personId: owner.id!, registeredAt: today }
-                : initialData.ownership,
-            nomineePerson,
-            nominee: isBooking
-                ? nomineeDraft && nomineePerson
+            mode: 'book',
+            input: {
+                buyer: formData.owner.id ? { personId: formData.owner.id } : { person: toPersonInput(formData.owner) },
+                nominee: nominee && nomineePerson
                     ? {
-                        id: crypto.randomUUID(),
-                        propertyId: initialData.id,
-                        ownerPersonId: owner!.id!,
-                        nomineePersonId: nomineePerson.id!,
-                        nomineeRelation: nomineeDraft.relation,
-                        nomineeRelationName: nomineeDraft.relationName,
-                        createdAt: today,
+                        nominee: nomineePerson.id ? { personId: nomineePerson.id } : { person: toPersonInput(nomineePerson) },
+                        relation: nominee.relation,
+                        relationName: nominee.relationName,
                     }
-                    : undefined
-                : initialData.nominee,
-            payments: [...initialData.payments, ...bookingPayment],
-            financialData,
-            installmentPlan,
+                    : undefined,
+                bookingDate: formData.bookingDate,
+                terms,
+                downPaymentReceipt: formData.receiveDownPayment && terms.downPayment > 0
+                    ? { receiptNo: formData.receiptNo.trim(), method: formData.receiptMethod, date: formData.bookingDate }
+                    : undefined,
+            },
         });
     };
 
@@ -344,7 +327,46 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             {/* ---------------- Step: Buyer Details (booking only) ---------------- */}
             {currentStepLabel === 'Buyer Details' && (
                 <div className="space-y-6">
-                    <PersonFields value={formData.owner} onChange={handleOwnerChange} />
+                    <AsyncSelect
+                        label="Existing customer (optional)"
+                        name="existingBuyer"
+                        value={formData.owner.id ?? ''}
+                        placeholder="Search by name, CNIC or phone..."
+                        helperText="Pick someone already in the system, or fill in a new buyer below."
+                        loadOptions={async (term) => {
+                            const people = await searchCustomers(term);
+                            people.forEach((p) => buyerCache.set(p.id!, p));
+                            return people.map((p) => ({ value: p.id!, label: `${p.name} · ${p.cnic}` }));
+                        }}
+                        initialOptions={formData.owner.id ? [{ value: formData.owner.id, label: `${formData.owner.name} · ${formData.owner.cnic}` }] : []}
+                        onChange={(e) => {
+                            const picked = buyerCache.get(e.target.value);
+                            setFormData(prev => ({ ...prev, owner: picked ?? emptyPerson() }));
+                        }}
+                    />
+
+                    {formData.owner.id ? (
+                        <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
+                            <div>
+                                <p className="font-medium text-foreground">{formData.owner.title} {formData.owner.name}</p>
+                                <p className="text-muted-foreground">{formData.owner.cnic} · {formData.owner.phone}</p>
+                            </div>
+                            <Button type="button" variant="secondary" onClick={() => setFormData(prev => ({ ...prev, owner: emptyPerson() }))}>
+                                New buyer instead
+                            </Button>
+                        </div>
+                    ) : (
+                        <PersonFields value={formData.owner} onChange={handleOwnerChange} />
+                    )}
+
+                    <TextField
+                        label="Booking Date"
+                        name="bookingDate"
+                        type="date"
+                        value={formData.bookingDate}
+                        onChange={handleTextChange}
+                        required
+                    />
 
                     <div>
                         <div className="flex items-center justify-between mb-3">
@@ -531,7 +553,42 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                 </div>
             )}
 
-            {error && <p className="text-sm text-danger">{error}</p>}
+            {currentStepLabel === 'Installment Plan' && isBooking && formData.downPayment > 0 && (
+                <div className="rounded-lg border border-border p-4 space-y-4">
+                    <label className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        <input
+                            type="checkbox"
+                            checked={formData.receiveDownPayment}
+                            onChange={(e) => setFormData(prev => ({ ...prev, receiveDownPayment: e.target.checked }))}
+                            className="h-4 w-4 accent-(--primary)"
+                        />
+                        Down payment received now ({formatCurrency(formData.downPayment)})
+                    </label>
+                    {formData.receiveDownPayment ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <TextField
+                                label="Receipt No."
+                                name="receiptNo"
+                                value={formData.receiptNo}
+                                onChange={handleTextChange}
+                                required
+                            />
+                            <Select
+                                label="Payment Method"
+                                name="receiptMethod"
+                                value={formData.receiptMethod}
+                                onChange={(e) => setFormData(prev => ({ ...prev, receiptMethod: e.target.value as PaymentMethod }))}
+                                options={PAYMENT_METHODS}
+                                placeholder=""
+                            />
+                        </div>
+                    ) : (
+                        <p className="text-xs text-muted-foreground">Record it later with Add Payment (type: Booking Fee).</p>
+                    )}
+                </div>
+            )}
+
+            {(error || serverError) && <p className="text-sm text-danger whitespace-pre-line">{error || serverError}</p>}
 
             {/* Actions */}
             <div className="flex gap-3 pt-4 border-t border-border">

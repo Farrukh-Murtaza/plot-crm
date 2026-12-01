@@ -18,6 +18,8 @@ interface PaymentListProps {
     installmentPlan?: InstallmentPlan;
     totalPaid: number;
     pendingAmount: number;
+    onConfirmPayment?: (paymentId: string) => void;
+    confirmingId?: string;
 }
 
 const PAGE_SIZE = 5;
@@ -48,6 +50,8 @@ export const PaymentList = ({
     installmentPlan,
     totalPaid,
     pendingAmount,
+    onConfirmPayment,
+    confirmingId,
 }: PaymentListProps) => {
     const [showAll, setShowAll] = useState(false);
 
@@ -122,6 +126,17 @@ export const PaymentList = ({
                                 </td>
                                 <td className="py-3 px-3 text-center">
                                     <PaymentStatusBadge status={payment.status} />
+                                    {onConfirmPayment && payment.status !== 'paid' && payment.id && (
+                                        <button
+                                            type="button"
+                                            disabled={confirmingId === payment.id}
+                                            onClick={() => onConfirmPayment(payment.id!)}
+                                            className="mt-1 block w-full text-xs font-medium text-primary hover:text-primary-hover disabled:opacity-50"
+                                            title="The money has been received (e.g. the cheque cleared). Posts it to the books."
+                                        >
+                                            {confirmingId === payment.id ? 'Confirming…' : 'Mark received'}
+                                        </button>
+                                    )}
                                 </td>
                             </tr>
                         ))}

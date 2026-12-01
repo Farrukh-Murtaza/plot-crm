@@ -2,15 +2,26 @@ import { Modal } from '../../../components/ui';
 import { AddNoteForm, AddPaymentForm, EditOwnerForm, EditPropertyForm } from '../../../forms';
 import { ViewDocumentModal } from '../ViewDocument';
 import type { Document, NewPayment, OwnerEditData, PropertyDetail } from '../../../types/types';
+import type { BookingInput, SaleTerms } from '../../../api/types';
 import { emptyPerson } from '../../../utils/person';
+
+/** Server error for the open form, e.g. "Receipt number already exists". */
+const ErrorBanner = ({ error }: { error?: string | null }) =>
+    error ? (
+        <div role="alert" className="mb-4 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger whitespace-pre-line">
+            {error}
+        </div>
+    ) : null;
 
 interface PropertyActionModalsProps {
     property: PropertyDetail;
     isLoading: boolean;
+    error?: string | null;
 
     editPlotOpen: boolean;
+    editPlotMode: 'edit' | 'book';
     onCloseEditPlot: () => void;
-    onSaveEditPlot: (data: PropertyDetail) => void;
+    onSaveEditPlot: (data: { mode: 'book'; input: BookingInput } | { mode: 'edit'; terms: SaleTerms }) => void;
 
     editOwnerOpen: boolean;
     onCloseEditOwner: () => void;
@@ -31,7 +42,9 @@ interface PropertyActionModalsProps {
 export const PropertyActionModals = ({
     property,
     isLoading,
+    error,
     editPlotOpen,
+    editPlotMode,
     onCloseEditPlot,
     onSaveEditPlot,
     editOwnerOpen,
@@ -51,15 +64,20 @@ export const PropertyActionModals = ({
             <Modal
                 isOpen={editPlotOpen}
                 onClose={onCloseEditPlot}
-                title="Edit Plot Details"
-                maxWidth="2xl"
+                title={editPlotMode === 'book' ? `Book Property #${property.number}` : 'Edit Price / Plan'}
+                maxWidth={editPlotMode === 'book' ? '3xl' : '2xl'}
             >
-                <EditPropertyForm
-                    initialData={property}
-                    onSave={onSaveEditPlot}
-                    onCancel={onCloseEditPlot}
-                    isLoading={isLoading}
-                />
+                {editPlotOpen && (
+                    <EditPropertyForm
+                        key={editPlotMode}
+                        mode={editPlotMode}
+                        initialData={property}
+                        onSave={onSaveEditPlot}
+                        onCancel={onCloseEditPlot}
+                        isLoading={isLoading}
+                        error={error}
+                    />
+                )}
             </Modal>
 
             <Modal
@@ -68,6 +86,7 @@ export const PropertyActionModals = ({
                 title="Edit Owner Information"
                 maxWidth="4xl"
             >
+                <ErrorBanner error={editOwnerOpen ? error : null} />
                 <EditOwnerForm
                     key={editOwnerOpen ? 'open' : 'closed'}
                     initialData={{
@@ -93,7 +112,9 @@ export const PropertyActionModals = ({
                 title="Add Payment"
                 maxWidth="md"
             >
+                <ErrorBanner error={addPaymentOpen ? error : null} />
                 <AddPaymentForm
+                    key={addPaymentOpen ? 'open' : 'closed'}
                     onSave={onSaveAddPayment}
                     onCancel={onCloseAddPayment}
                     isLoading={isLoading}
@@ -106,6 +127,7 @@ export const PropertyActionModals = ({
                 title="Add Note"
                 maxWidth="md"
             >
+                <ErrorBanner error={addNoteOpen ? error : null} />
                 <AddNoteForm
                     onSave={onSaveAddNote}
                     onCancel={onCloseAddNote}

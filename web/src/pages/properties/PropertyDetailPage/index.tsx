@@ -1,149 +1,122 @@
-
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../../../context/useTheme';
+import { useAuth } from '../../../auth/useAuth';
+import { errorMessage } from '../../../api/client';
 import {
-    useProperty
-} from '../../../data/store';
-import type { Document, NewPayment, OwnerEditData, PropertyDetail as PropertyDetailData } from '../../../types/types';
+    useAddNote,
+    useAddPayment,
+    useBookProperty,
+    useConfirmPayment,
+    usePropertyDetail,
+    useSaveOwner,
+    useUpdateSaleTerms,
+} from '../../../api/queries';
+import { toPersonInput } from '../../../api/mappers';
+import type { BookingInput, SaleTerms } from '../../../api/types';
+import type { Document, NewPayment, OwnerEditData } from '../../../types/types';
 import type { PaymentFilter } from '../../../constants/payment';
 import { nomineeToPerson } from '../../../utils/person';
 import { Button } from '../../../components/ui';
+import { FullPageSpinner } from '../../../auth/RequireAuth';
 
 import { PropertyHeader } from './PropertyHeader';
 import { PropertyOverview } from './PropertyOverview';
 import { OwnerInformation } from './OwnerInformation';
 import { PaymentHistoryCard } from './PaymentSection/PaymentHistoryCard';
+import { InstallmentScheduleCard } from './InstallmentScheduleCard';
 import { QuickActionsCard } from '../PropertyDetailPage/QuickActionsButton';
 import { DocumentsSection } from './DocumentsSection';
 import { NotesSection } from './NotesSection';
 import { PropertyActionModals } from './PropertyActionModals';
 
-type ModalKey = 'editPlot' | 'editOwner' | 'addPayment' | 'addNote';
+type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote';
 
 export const PropertyDetailPage = () => {
     const navigate = useNavigate();
     const { id } = useParams<{ id: string }>();
     const { theme, toggleTheme } = useTheme();
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    const { user, can, signOut } = useAuth();
 
-    // Read from the shared store so edits stick and show up on other pages.
-    const property = useProperty(id);
+    const { data: property, isLoading, error: loadError } = usePropertyDetail(id);
+
+    const updateTerms = useUpdateSaleTerms();
+    const bookProperty = useBookProperty();
+    const saveOwner = useSaveOwner();
+    const addPayment = useAddPayment();
+    const confirmPayment = useConfirmPayment();
+    const addNote = useAddNote();
 
     const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
-
     const [openModal, setOpenModal] = useState<ModalKey | null>(null);
-    const closeModal = () => setOpenModal(null);
 
-    const handleLogout = () => {
-        localStorage.removeItem('user');
-        navigate('/');
+    const mutations = { editPlot: updateTerms, bookPlot: bookProperty, editOwner: saveOwner, addPayment, addNote };
+    const active = openModal ? mutations[openModal] : null;
+
+    const closeModal = () => {
+        active?.reset();
+        setOpenModal(null);
     };
 
-    if (!property) {
+    if (isLoading) return <FullPageSpinner />;
+
+    if (!property || !id) {
         return (
             <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-                <p className="text-lg text-foreground">Property not found.</p>
+                <p className="text-lg text-foreground">
+                    {loadError ? `Couldn't load this plot: ${errorMessage(loadError)}` : 'Property not found.'}
+                </p>
                 <Button onClick={() => navigate('/properties')}>Back to Properties</Button>
             </div>
         );
     }
 
-    // ---------- Save handlers ----------
-    // setTimeout simulates a network round-trip until a real API exists.
+    const isOwned = !!property.ownership;
+    const canSell = can('sales:write');
 
-    const commit = (update: (prev: PropertyDetailData) => PropertyDetailData) => {
-        setIsLoading(true);
-        setTimeout(() => {
-            saveProperty(update(property));
-            setIsLoading(false);
-            closeModal();
-        }, 500);
+    // ---------- Save handlers: each one is a server call; the page refreshes from the response ----------
+
+    const handleSaveEditPlot = (data: { mode: 'book'; input: BookingInput } | { mode: 'edit'; terms: SaleTerms }) => {
+        if (data.mode === 'edit') updateTerms.mutate({ propertyId: id, terms: data.terms }, { onSuccess: closeModal });
+        else bookProperty.mutate({ propertyId: id, input: data.input }, { onSuccess: closeModal });
     };
 
-    const handleSaveEditPlot = (data: PropertyDetailData) => commit(() => data);
-
-    const handleSaveEditOwner = ({ owner, registeredAt, nominee }: OwnerEditData) =>
-        commit((prev) => {
-            const ownerId = owner.id ?? crypto.randomUUID();
-            const nomineePerson = nominee?.person.name.trim()
-                ? { ...nomineeToPerson(nominee), id: nominee.person.id ?? crypto.randomUUID() }
-                : undefined;
-
-            return {
-                ...prev,
-                owner: { ...owner, id: ownerId },
-                ownership: {
-                    id: prev.ownership?.id ?? crypto.randomUUID(),
-                    propertyId: prev.id,
-                    personId: ownerId,
-                    registeredAt: registeredAt || prev.ownership?.registeredAt || new Date().toISOString().slice(0, 10),
-                },
-                nomineePerson,
+    const handleSaveEditOwner = ({ owner, nominee }: OwnerEditData) => {
+        const nomineePerson = nominee?.person.name.trim() ? nomineeToPerson(nominee) : null;
+        saveOwner.mutate(
+            {
+                propertyId: id,
+                owner,
+                hadNominee: !!property.nominee,
                 nominee: nominee && nomineePerson
                     ? {
-                        id: prev.nominee?.id ?? crypto.randomUUID(),
-                        propertyId: prev.id,
-                        ownerPersonId: ownerId,
-                        nomineePersonId: nomineePerson.id!,
-                        nomineeRelation: nominee.relation,
-                        nomineeRelationName: nominee.relationName,
-                        createdAt: prev.nominee?.createdAt ?? new Date().toISOString().slice(0, 10),
+                        nominee: nomineePerson.id ? { personId: nomineePerson.id } : { person: toPersonInput(nomineePerson) },
+                        relation: nominee.relation,
+                        relationName: nominee.relationName,
                     }
-                    : undefined,
-            };
-        });
+                    : null,
+            },
+            { onSuccess: closeModal },
+        );
+    };
 
-    const handleSaveAddPayment = (data: NewPayment) =>
-        commit((prev) => {
-            const paidAmount = data.status === 'paid' ? data.amount : 0;
-            const finance = prev.financialData;
-            return {
-                ...prev,
-                payments: [
-                    {
-                        ...data,
-                        id: crypto.randomUUID(),
-                        propertyId: prev.id,
-                        receiptNo: data.receiptNo || `R-${Date.now()}`,
-                    },
-                    ...prev.payments,
-                ],
-                financialData: finance && {
-                    ...finance,
-                    totalPaid: (finance.totalPaid ?? 0) + paidAmount,
-                    pendingAmount: Math.max((finance.pendingAmount ?? 0) - paidAmount, 0),
-                },
-            };
-        });
+    const handleSaveAddPayment = (payment: NewPayment) =>
+        addPayment.mutate({ propertyId: id, payment }, { onSuccess: closeModal });
 
     const handleSaveAddNote = (content: string) =>
-        commit((prev) => ({
-            ...prev,
-            notes: [
-                {
-                    id: crypto.randomUUID(),
-                    propertyId: prev.id,
-                    content,
-                    createdAt: new Date().toLocaleString('en-PK'),
-                    createdBy: user.email || 'Admin',
-                },
-                ...prev.notes,
-            ],
-        }));
+        addNote.mutate({ propertyId: id, content: content.trim() }, { onSuccess: closeModal });
 
     return (
         <div className="min-h-screen bg-background">
             <PropertyHeader
                 propertyNumber={property.number}
-                userEmail={user.email}
+                userEmail={user?.name}
                 theme={theme}
                 onBack={() => navigate(-1)}
                 onToggleTheme={toggleTheme}
                 onPrint={() => window.print()}
-                onLogout={handleLogout}
+                onLogout={() => void signOut()}
             />
 
             <main className="container mx-auto px-4 py-8">
@@ -152,33 +125,46 @@ export const PropertyDetailPage = () => {
                     <div className="lg:col-span-2 space-y-6">
                         <PropertyOverview
                             property={property}
-                            onEdit={() => setOpenModal('editPlot')}
+                            onEdit={canSell && isOwned ? () => setOpenModal('editPlot') : undefined}
+                            onBook={canSell && property.status === 'available' ? () => setOpenModal('bookPlot') : undefined}
                         />
 
                         {property.owner && (
                             <OwnerInformation
                                 owner={property.owner}
                                 registeredAt={property.ownership?.registeredAt}
-                                onEdit={() => setOpenModal('editOwner')}
+                                nominee={property.nomineePerson && property.nominee
+                                    ? { name: property.nomineePerson.name, relation: property.nominee.nomineeRelation, relationName: property.nominee.nomineeRelationName }
+                                    : undefined}
+                                onEdit={canSell && can('customers:write') ? () => setOpenModal('editOwner') : undefined}
                             />
                         )}
 
-                        <PaymentHistoryCard
-                            payments={property.payments}
-                            installmentPlan={property.installmentPlan}
-                            totalPaid={property.financialData?.totalPaid ?? 0}
-                            pendingAmount={property.financialData?.pendingAmount ?? 0}
-                            filter={paymentFilter}
-                            onFilterChange={setPaymentFilter}
-                            onAddPayment={() => setOpenModal('addPayment')}
-                        />
+                        {isOwned && (
+                            <PaymentHistoryCard
+                                payments={property.payments}
+                                installmentPlan={property.installmentPlan}
+                                totalPaid={property.financialData?.totalPaid ?? 0}
+                                pendingAmount={property.financialData?.pendingAmount ?? 0}
+                                filter={paymentFilter}
+                                onFilterChange={setPaymentFilter}
+                                onAddPayment={can('payments:write') ? () => setOpenModal('addPayment') : undefined}
+                                onConfirmPayment={can('payments:write') ? (paymentId) => confirmPayment.mutate(paymentId) : undefined}
+                                confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
+                                confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
+                            />
+                        )}
+
+                        {property.schedule && property.schedule.length > 0 && (
+                            <InstallmentScheduleCard schedule={property.schedule} />
+                        )}
                     </div>
 
                     {/* Sidebar */}
                     <div className="space-y-6">
-                        <QuickActionsCard
-                            onAddPayment={() => setOpenModal('addPayment')}
-                        />
+                        {isOwned && can('payments:write') && (
+                            <QuickActionsCard onAddPayment={() => setOpenModal('addPayment')} />
+                        )}
 
                         <DocumentsSection
                             documents={property.documents}
@@ -187,7 +173,7 @@ export const PropertyDetailPage = () => {
 
                         <NotesSection
                             notes={property.notes}
-                            onAddNote={() => setOpenModal('addNote')}
+                            onAddNote={can('properties:write') ? () => setOpenModal('addNote') : undefined}
                         />
                     </div>
                 </div>
@@ -195,8 +181,10 @@ export const PropertyDetailPage = () => {
 
             <PropertyActionModals
                 property={property}
-                isLoading={isLoading}
-                editPlotOpen={openModal === 'editPlot'}
+                isLoading={!!active?.isPending}
+                error={active?.error ? errorMessage(active.error) : null}
+                editPlotOpen={openModal === 'editPlot' || openModal === 'bookPlot'}
+                editPlotMode={openModal === 'bookPlot' ? 'book' : 'edit'}
                 onCloseEditPlot={closeModal}
                 onSaveEditPlot={handleSaveEditPlot}
                 editOwnerOpen={openModal === 'editOwner'}

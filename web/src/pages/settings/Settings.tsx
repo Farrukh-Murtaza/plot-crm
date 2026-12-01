@@ -2,9 +2,7 @@ import { useState } from 'react';
 import { RotateCcw, Save } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
-import { reportsStore } from '../../data/reports';
 import { DEFAULT_SETTINGS, resetSettings, saveSettings, useSettings } from '../../data/settings';
-import { resetData } from '../../data/store';
 import type { AppSettings } from '../../types/types';
 
 const FREQUENCY_OPTIONS = [
@@ -25,7 +23,7 @@ const validate = (s: AppSettings): string | null => {
     return null;
 };
 
-type Confirm = 'defaults' | 'data' | null;
+type Confirm = 'defaults' | null;
 
 export const Settings = () => {
     const saved = useSettings();
@@ -80,10 +78,6 @@ export const Settings = () => {
             resetSettings();
             setDraft(DEFAULT_SETTINGS);
             setNotice('Settings reset to defaults.');
-        } else if (confirm === 'data') {
-            resetData();
-            reportsStore.reset();
-            setNotice('Demo data restored.');
         }
         setError(null);
         setConfirm(null);
@@ -93,7 +87,7 @@ export const Settings = () => {
         <DashboardLayout>
             <div className="mb-8">
                 <h1 className="text-3xl font-bold text-foreground">Settings</h1>
-                <p className="mt-1 text-sm text-muted-foreground">Company details and the defaults used across the app.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Company details and the defaults used across the app. For now these are saved in this browser only.</p>
             </div>
 
             <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">
@@ -162,34 +156,22 @@ export const Settings = () => {
                 </div>
             </form>
 
-            <Card className="mt-10 max-w-3xl border-danger/30 p-6">
-                <h2 className="text-lg font-semibold text-foreground">Demo Data</h2>
-                <p className="mt-1 mb-4 text-sm text-muted-foreground">
-                    Customers, properties and saved reports are kept in this browser. Restoring replaces everything with the original demo data.
-                </p>
-                <Button type="button" variant="danger" onClick={() => setConfirm('data')}>
-                    Restore Demo Data
-                </Button>
-            </Card>
-
             <Modal
                 isOpen={confirm !== null}
                 onClose={() => setConfirm(null)}
-                title={confirm === 'data' ? 'Restore Demo Data' : 'Reset Settings'}
+                title="Reset Settings"
                 maxWidth="md"
             >
                 <div className="space-y-4">
                     <p className="text-sm text-foreground">
-                        {confirm === 'data'
-                            ? 'Every customer, property change and saved report you made will be replaced by the demo data. This cannot be undone.'
-                            : 'All settings go back to their default values.'}
+                        All settings go back to their default values.
                     </p>
                     <div className="flex gap-3">
                         <Button variant="secondary" className="flex-1" onClick={() => setConfirm(null)}>
                             Cancel
                         </Button>
                         <Button variant="danger" className="flex-1" onClick={handleConfirm}>
-                            {confirm === 'data' ? 'Restore' : 'Reset'}
+                            Reset
                         </Button>
                     </div>
                 </div>

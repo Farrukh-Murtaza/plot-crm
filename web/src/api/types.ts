@@ -1,0 +1,208 @@
+/**
+ * Shapes the API returns (see server/src/modules). Money is a string such as
+ * "125000.5" so no precision is lost; dates are ISO strings. The adapters in
+ * ./mappers.ts turn these into the app's view types in ../types/types.ts.
+ */
+import type { Person } from '../types/types';
+import type { PaymentMethod, PaymentStatus, PaymentType } from '../constants/payment';
+import type { PropertyStatus } from '../constants/property';
+import type { InstallmentType } from '../utils/installments';
+import type { Relation } from '../constants/contact';
+
+export type Money = string;
+
+export interface Page<T> {
+    total: number;
+    page: number;
+    pageSize: number;
+    items: T[];
+}
+
+export interface ApiPerson extends Omit<Person, 'id' | 'email' | 'customOccupation' | 'status'> {
+    id: string;
+    email: string | null;
+    customOccupation: string | null;
+    status: 'active' | 'inactive';
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface PlotRef {
+    id: string;
+    number: string;
+    block: string;
+}
+
+export interface ApiCustomerListItem extends ApiPerson {
+    propertiesOwned: PlotRef[];
+    nomineeOn: PlotRef[];
+}
+
+export interface ApiPropertyBase {
+    id: string;
+    number: string;
+    block: string;
+    street: string;
+    size: string;
+    widthFt: Money;
+    lengthFt: Money;
+    isParkFace: boolean;
+    isCorner: boolean;
+    isFortyFeet: boolean;
+    status: PropertyStatus;
+    projectId: string | null;
+}
+
+export interface ApiPropertyListItem extends ApiPropertyBase {
+    owner: Pick<ApiPerson, 'id' | 'name' | 'cnic' | 'phone'> | null;
+    financials: { totalAmount: Money } | null;
+}
+
+export interface ApiFinancials {
+    ratePerMarla: Money;
+    totalAmount: Money;
+    downPayment: Money;
+    parkFaceCharges: Money;
+    cornerCharges: Money;
+    bookingDate: string | null;
+    possessionDate: string | null;
+}
+
+export interface ApiInstallmentPlan {
+    id: string;
+    installmentType: InstallmentType;
+    planYears: number;
+    planStartDate: string;
+    totalInstallments: number;
+    installmentAmount: Money;
+}
+
+export interface ApiPayment {
+    id: string;
+    propertyId: string;
+    personId: string | null;
+    date: string;
+    description: string;
+    receiptNo: string;
+    amount: Money;
+    type: PaymentType | 'transfer_fee';
+    status: PaymentStatus;
+    method: PaymentMethod;
+    notes: string | null;
+    journalEntryId: string | null;
+    createdAt: string;
+}
+
+export interface ScheduleRow {
+    number: number;
+    dueDate: string;
+    amount: Money;
+    paid: Money;
+    balance: Money;
+    status: 'paid' | 'partial' | 'due' | 'overdue' | 'upcoming';
+}
+
+export interface ApiSummary {
+    totalAmount: Money | null;
+    totalPaid: Money;
+    pendingAmount: Money | null;
+    paidInstallments?: number;
+    pendingInstallments?: number;
+    overdueInstallments?: number;
+    nextDue: { number: number; date: string; amount: Money } | null;
+    schedule?: ScheduleRow[];
+}
+
+export interface ApiNote {
+    id: string;
+    propertyId: string;
+    content: string;
+    createdBy: string;
+    createdAt: string;
+}
+
+export interface ApiDocument {
+    id: string;
+    propertyId: string;
+    name: string;
+    type: string;
+    url: string;
+    uploadedAt: string;
+}
+
+export interface ApiTransfer {
+    id: string;
+    transferDate: string;
+    fee: Money;
+    notes: string | null;
+    fromPerson: { id: string; name: string };
+    toPerson: { id: string; name: string };
+}
+
+export interface ApiPropertyDetail extends ApiPropertyBase {
+    project: { id: string; name: string } | null;
+    ownership: { id: string; personId: string; registeredAt: string } | null;
+    owner: ApiPerson | null;
+    nominee: { id: string; relation: Relation; relationName: string; createdAt: string } | null;
+    nomineePerson: ApiPerson | null;
+    financials: ApiFinancials | null;
+    installmentPlan: ApiInstallmentPlan | null;
+    payments: ApiPayment[];
+    documents?: ApiDocument[];
+    notes?: ApiNote[];
+    transfers?: ApiTransfer[];
+    summary: ApiSummary;
+}
+
+/** GET /reports/portfolio */
+export interface ApiPortfolioItem extends ApiPropertyBase {
+    owner: ApiPerson | null;
+    financials: ApiFinancials | null;
+    installmentPlan: ApiInstallmentPlan | null;
+    payments: ApiPayment[];
+    summary: ApiSummary;
+}
+
+export interface ApiOverview {
+    properties: Record<'total' | PropertyStatus, number>;
+    customers: number;
+    receivedThisMonth: { amount: Money; count: number; from: string };
+    unclearedPayments: { amount: Money; count: number };
+}
+
+/* ------------------------------ request bodies ----------------------------- */
+
+export type PersonInput = Omit<Person, 'id'>;
+
+export type PersonRef = { personId: string } | { person: PersonInput };
+
+export interface NomineeInput {
+    nominee: PersonRef;
+    relation: Relation;
+    relationName: string;
+}
+
+export interface SaleTerms {
+    ratePerMarla: number;
+    cornerCharges: number;
+    parkFaceCharges: number;
+    downPayment: number;
+    installmentType: InstallmentType;
+    planYears: number;
+    planStartDate: string;
+    possessionDate?: string | null;
+}
+
+export interface ReceiptInput {
+    receiptNo: string;
+    method: PaymentMethod;
+    date?: string;
+}
+
+export interface BookingInput {
+    buyer: PersonRef;
+    nominee?: NomineeInput;
+    bookingDate: string;
+    terms: SaleTerms;
+    downPaymentReceipt?: ReceiptInput;
+}

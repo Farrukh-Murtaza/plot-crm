@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
@@ -6,62 +6,71 @@ import { Button, Card, Modal, Select, TextField } from '../../components/ui';
 import { CustomerStatusBadge } from '../../components/badges';
 import { CUSTOMER_STATUS_OPTIONS } from '../../constants/customer';
 import { CustomerForm } from '../../forms';
-import { deletePerson, getDeleteBlocker, getPersonLinks, savePerson, usePeople, useProperties } from '../../data/store';
+import { useCustomerList, useDeleteCustomer, useSaveCustomer, type CustomerRow } from '../../api/queries';
+import { errorMessage } from '../../api/client';
+import { useAuth } from '../../auth/useAuth';
 import type { Person } from '../../types/types';
+
+const plotLabel = (p: { number: string; block: string }) => `#${p.block ? `${p.block}-` : ''}${p.number}`;
 
 const STATUS_FILTERS = [{ value: 'all', label: 'All Statuses' }, ...CUSTOMER_STATUS_OPTIONS];
 
 export const Customers = () => {
     const navigate = useNavigate();
-    const people = usePeople();
-    const properties = useProperties();
+    const { can } = useAuth();
+    const canWrite = can('customers:write');
 
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [page, setPage] = useState(1);
+    // Search runs on the server; deferring keeps typing smooth while results load.
+    const q = useDeferredValue(search.trim());
+    const { data, isLoading, error: loadError } = useCustomerList({ q, status: statusFilter, page });
+    const people = data?.items ?? [];
+    const pageCount = data ? Math.max(Math.ceil(data.total / data.pageSize), 1) : 1;
 
-    // null = closed, 'new' = create, Person = edit / view / delete target
-    const [formTarget, setFormTarget] = useState<Person | 'new' | null>(null);
-    const [viewTarget, setViewTarget] = useState<Person | null>(null);
-    const [deleteTarget, setDeleteTarget] = useState<Person | null>(null);
+    const saveCustomer = useSaveCustomer();
+    const deleteCustomer = useDeleteCustomer();
 
-    const filtered = useMemo(() => {
-        const term = search.trim().toLowerCase();
-        return people.filter((person) => {
-            const matchesSearch =
-                !term ||
-                person.name.toLowerCase().includes(term) ||
-                person.cnic.includes(term) ||
-                person.phone.includes(term) ||
-                (person.email ?? '').toLowerCase().includes(term);
-            const matchesStatus = statusFilter === 'all' || (person.status ?? 'active') === statusFilter;
-            return matchesSearch && matchesStatus;
-        });
-    }, [people, search, statusFilter]);
+    // null = closed, 'new' = create, CustomerRow = edit / view / delete target
+    const [formTarget, setFormTarget] = useState<CustomerRow | 'new' | null>(null);
+    const [viewTarget, setViewTarget] = useState<CustomerRow | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<CustomerRow | null>(null);
 
     const editing = formTarget && formTarget !== 'new' ? formTarget : undefined;
 
-    // CNIC is the natural key for a person; two records with one CNIC are the bug this prevents.
-    const validate = (candidate: Person) =>
-        people.some((p) => p.id !== editing?.id && p.cnic === candidate.cnic)
-            ? 'Another customer already has this CNIC.'
-            : null;
-
-    const handleSave = (person: Person) => {
-        savePerson(editing ? { ...person, id: editing.id } : person);
+    const closeForm = () => {
         setFormTarget(null);
+        saveCustomer.reset();
     };
 
-    const closeDelete = () => setDeleteTarget(null);
+    // Duplicate CNICs are refused by the server (409), shown under the form.
+    const handleSave = (person: Person) =>
+        saveCustomer.mutate(editing ? { ...person, id: editing.id } : person, { onSuccess: closeForm });
 
-    // Known up front, so the dialog can explain why Delete is disabled instead of failing on click.
-    const deleteBlocker = deleteTarget?.id ? getDeleteBlocker(deleteTarget.id, properties) : null;
+    const closeDelete = () => {
+        setDeleteTarget(null);
+        deleteCustomer.reset();
+    };
+
+    // Known up front from the list data; the server enforces the full rule (payments, logins…).
+    const deleteBlocker = deleteTarget
+        ? deleteTarget.propertiesOwned.length
+            ? `Owns ${deleteTarget.propertiesOwned.length} plot(s). Set them to inactive instead.`
+            : deleteTarget.nomineeOn.length
+                ? `Is a nominee on ${deleteTarget.nomineeOn.length} plot(s). Remove the nominee first.`
+                : null
+        : null;
 
     const handleDelete = () => {
-        if (!deleteTarget?.id) return;
-        if (deletePerson(deleteTarget.id).ok) closeDelete();
+        if (!deleteTarget) return;
+        deleteCustomer.mutate(deleteTarget.id, { onSuccess: closeDelete });
     };
 
-    const viewLinks = viewTarget?.id ? getPersonLinks(viewTarget.id, properties) : null;
+    const updateSearch = (value: string) => {
+        setSearch(value);
+        setPage(1);
+    };
 
     return (
         <DashboardLayout>
@@ -69,13 +78,15 @@ export const Customers = () => {
                 <div>
                     <h1 className="text-3xl font-bold text-foreground">Customers</h1>
                     <p className="mt-1 text-sm text-muted-foreground">
-                        {filtered.length} of {people.length} customers
+                        {data ? `${data.total} customer${data.total === 1 ? '' : 's'}` : 'Loading…'}
                     </p>
                 </div>
-                <Button className="flex items-center gap-2" onClick={() => setFormTarget('new')}>
-                    <Plus size={18} />
-                    Add Customer
-                </Button>
+                {canWrite && (
+                    <Button className="flex items-center gap-2" onClick={() => setFormTarget('new')}>
+                        <Plus size={18} />
+                        Add Customer
+                    </Button>
+                )}
             </div>
 
             <div className="mb-6 flex flex-col gap-4 md:flex-row">
@@ -85,14 +96,17 @@ export const Customers = () => {
                         type="text"
                         placeholder="Search by name, CNIC, phone or email..."
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => updateSearch(e.target.value)}
                     />
                 </div>
                 <div className="min-w-44">
                     <Select
                         name="statusFilter"
                         value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
+                        onChange={(e) => {
+                            setStatusFilter(e.target.value);
+                            setPage(1);
+                        }}
                         options={STATUS_FILTERS}
                         placeholder=""
                     />
@@ -113,8 +127,8 @@ export const Customers = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {filtered.map((person) => {
-                                const links = getPersonLinks(person.id!, properties);
+                            {people.map((person) => {
+                                const links = { owned: person.propertiesOwned, nominated: person.nomineeOn };
                                 return (
                                     <tr
                                         key={person.id}
@@ -131,12 +145,12 @@ export const Customers = () => {
                                         <td className="py-3 px-4 text-sm text-foreground">
                                             {links.owned.length > 0 && (
                                                 <span>
-                                                    Owns {links.owned.map((p) => `#${p.number}`).join(', ')}
+                                                    Owns {links.owned.map(plotLabel).join(', ')}
                                                 </span>
                                             )}
                                             {links.nominated.length > 0 && (
                                                 <span className="block text-xs text-muted-foreground">
-                                                    Nominee on {links.nominated.map((p) => `#${p.number}`).join(', ')}
+                                                    Nominee on {links.nominated.map(plotLabel).join(', ')}
                                                 </span>
                                             )}
                                             {links.owned.length === 0 && links.nominated.length === 0 && (
@@ -156,6 +170,7 @@ export const Customers = () => {
                                                 >
                                                     <Eye size={16} className="text-muted-foreground" />
                                                 </button>
+                                                {canWrite && (<>
                                                 <button
                                                     type="button"
                                                     onClick={() => setFormTarget(person)}
@@ -172,17 +187,26 @@ export const Customers = () => {
                                                 >
                                                     <Trash2 size={16} className="text-danger" />
                                                 </button>
+                                                </>)}
                                             </div>
                                         </td>
                                     </tr>
                                 );
                             })}
 
-                            {filtered.length === 0 && (
+                            {people.length === 0 && (
                                 <tr>
                                     <td colSpan={6} className="py-12 text-center">
                                         <Users size={40} className="mx-auto text-muted-foreground mb-3" />
-                                        <p className="text-sm text-muted-foreground">No customers match your search.</p>
+                                        <p className="text-sm text-muted-foreground">
+                                            {loadError
+                                                ? `Couldn't load customers: ${errorMessage(loadError)}`
+                                                : isLoading
+                                                    ? 'Loading…'
+                                                    : q || statusFilter !== 'all'
+                                                        ? 'No customers match your search.'
+                                                        : 'No customers yet. They are added here or when a plot is booked.'}
+                                        </p>
                                     </td>
                                 </tr>
                             )}
@@ -191,10 +215,18 @@ export const Customers = () => {
                 </div>
             </Card>
 
+            {pageCount > 1 && (
+                <div className="mt-4 flex items-center justify-end gap-3 text-sm">
+                    <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+                    <span className="text-muted-foreground">Page {page} of {pageCount}</span>
+                    <Button variant="secondary" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                </div>
+            )}
+
             {/* Create / Edit */}
             <Modal
                 isOpen={formTarget !== null}
-                onClose={() => setFormTarget(null)}
+                onClose={closeForm}
                 title={editing ? 'Edit Customer' : 'Add Customer'}
                 maxWidth="4xl"
             >
@@ -203,8 +235,9 @@ export const Customers = () => {
                         key={editing?.id ?? 'new'}
                         initialData={editing}
                         onSave={handleSave}
-                        onCancel={() => setFormTarget(null)}
-                        validate={validate}
+                        onCancel={closeForm}
+                        isLoading={saveCustomer.isPending}
+                        serverError={saveCustomer.error ? errorMessage(saveCustomer.error) : null}
                     />
                 )}
             </Modal>
@@ -216,7 +249,7 @@ export const Customers = () => {
                 title={viewTarget ? `${viewTarget.title} ${viewTarget.name}` : ''}
                 maxWidth="lg"
             >
-                {viewTarget && viewLinks && (
+                {viewTarget && (
                     <div className="space-y-4 text-sm">
                         <div className="flex items-center justify-between">
                             <span className="text-muted-foreground">Status</span>
@@ -244,21 +277,21 @@ export const Customers = () => {
 
                         <div className="border-t border-border pt-4">
                             <p className="mb-2 font-semibold text-foreground">Properties</p>
-                            {viewLinks.owned.length === 0 && viewLinks.nominated.length === 0 ? (
+                            {viewTarget.propertiesOwned.length === 0 && viewTarget.nomineeOn.length === 0 ? (
                                 <p className="text-muted-foreground">Not linked to any property.</p>
                             ) : (
                                 <ul className="space-y-1">
-                                    {[...viewLinks.owned.map((p) => ({ p, role: 'Owner' })),
-                                    ...viewLinks.nominated.map((p) => ({ p, role: 'Nominee' }))].map(({ p, role }) => (
+                                    {[...viewTarget.propertiesOwned.map((p) => ({ p, role: 'Owner' })),
+                                    ...viewTarget.nomineeOn.map((p) => ({ p, role: 'Nominee' }))].map(({ p, role }) => (
                                         <li key={`${role}-${p.id}`}>
                                             <button
                                                 type="button"
                                                 onClick={() => navigate(`/properties/${p.id}`)}
                                                 className="text-primary hover:text-primary-hover"
                                             >
-                                                Property #{p.number}
+                                                Property {plotLabel(p)}
                                             </button>
-                                            <span className="text-muted-foreground"> — {role}, Block {p.block}</span>
+                                            <span className="text-muted-foreground"> — {role}</span>
                                         </li>
                                     ))}
                                 </ul>
@@ -275,6 +308,11 @@ export const Customers = () => {
                         <p className="text-sm text-foreground">
                             Delete <span className="font-semibold">{deleteTarget.title} {deleteTarget.name}</span>? This cannot be undone.
                         </p>
+                        {deleteCustomer.error && (
+                            <p className="rounded-lg border border-danger/20 bg-danger/10 p-3 text-sm text-danger">
+                                {errorMessage(deleteCustomer.error)}
+                            </p>
+                        )}
                         {deleteBlocker && (
                             <p className="rounded-lg border border-danger/20 bg-danger/10 p-3 text-sm text-danger">
                                 Can't delete: {deleteBlocker}
@@ -284,7 +322,7 @@ export const Customers = () => {
                             <Button variant="secondary" className="flex-1" onClick={closeDelete}>
                                 Cancel
                             </Button>
-                            <Button variant="danger" className="flex-1" onClick={handleDelete} disabled={!!deleteBlocker}>
+                            <Button variant="danger" className="flex-1" onClick={handleDelete} disabled={!!deleteBlocker} loading={deleteCustomer.isPending}>
                                 Delete
                             </Button>
                         </div>
