@@ -74,10 +74,9 @@ export const Customers = () => {
 
     return (
         <DashboardLayout title="Customers" icon={Users}>
-            <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
-                    <h1 className="text-3xl font-bold text-foreground">Customers</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                         {data ? `${data.total} customer${data.total === 1 ? '' : 's'}` : 'Loading…'}
                     </p>
                 </div>

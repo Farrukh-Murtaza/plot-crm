@@ -85,9 +85,8 @@ export const Settings = () => {
 
     return (
         <DashboardLayout title="Settings" icon={SettingsIcon}>
-            <div className="mb-8">
-                <h1 className="text-3xl font-bold text-foreground">Settings</h1>
-                <p className="mt-1 text-sm text-muted-foreground">Company details and the defaults used across the app. For now these are saved in this browser only.</p>
+            <div className="mb-6">
+                <p className="text-sm text-muted-foreground">Company details and the defaults used across the app. For now these are saved in this browser only.</p>
             </div>
 
             <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">

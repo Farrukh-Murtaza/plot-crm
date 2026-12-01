@@ -165,11 +165,8 @@ const PropertiesMap: React.FC = () => {
         <DashboardLayout title="Properties" icon={Map}>
                 <div>
                     {/* Header */}
-                    <div className="mb-8">
-                        <h1 className="text-2xl font-bold text-foreground">
-                            Properties
-                        </h1>
-                        <p className="text-muted-foreground mt-1">
+                    <div className="mb-6">
+                        <p className="text-sm text-muted-foreground">
                             {filteredProperties.length} properties found
                         </p>
                     </div>

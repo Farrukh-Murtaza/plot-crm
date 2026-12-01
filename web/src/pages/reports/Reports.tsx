@@ -51,10 +51,9 @@ export const Reports = () => {
 
     return (
         <DashboardLayout title="Reports" icon={BarChart3}>
-            <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center print:hidden">
+            <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center print:hidden">
                 <div>
-                    <h1 className="text-3xl font-bold text-foreground">Reports</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                         Saved reports are always calculated from your current data.
                     </p>
                 </div>

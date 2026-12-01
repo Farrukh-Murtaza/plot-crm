@@ -32,7 +32,7 @@ export const Header = ({ title, icon: Icon, onBack, actions }: HeaderProps) => {
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary-hover">
                         <Icon size={18} className="text-primary-foreground" />
                     </div>
-                    <span className="truncate text-base font-bold text-foreground sm:text-lg">{title}</span>
+                    <h1 className="truncate text-base font-bold text-foreground sm:text-lg">{title}</h1>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1 sm:gap-3">

@@ -15,9 +15,8 @@ export const Dashboard = () => {
 
     return (
         <DashboardLayout title="Dashboard" icon={LayoutDashboard}>
-            <div className="mb-8">
-                <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
-                <p className="mt-1 text-sm text-muted-foreground">
+            <div className="mb-6">
+                <p className="text-sm text-muted-foreground">
                     Welcome back{user ? `, ${user.name}` : ''}. Here's an overview of the society.
                 </p>
             </div>
