@@ -9,7 +9,8 @@ import { prisma } from '../../lib/prisma.js';
 import { AppError, notFound } from '../../lib/errors.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { getPropertyDetail, summarize } from '../properties/properties.service.js';
-import { getReceipt } from '../payments/payments.service.js';
+import { getReceipt, slipPdf } from '../payments/payments.service.js';
+import { sendPdf } from '../payments/payments.routes.js';
 import { buildStatement } from '../properties/statement.service.js';
 import { duesByPlot } from '../society/dues.service.js';
 
@@ -82,6 +83,15 @@ portalRouter.get('/properties/:id', async (req, res) => {
         dues: dues ?? null,
         documents,
     });
+});
+
+/** The slip PDF of a payment this customer made. */
+portalRouter.get('/payments/:id/slip', async (req, res) => {
+    const me = myPersonId(req);
+    const payment = await prisma.payment.findFirst({ where: { id: idParam(req), personId: me, status: 'paid' }, select: { id: true } });
+    if (!payment) throw notFound('Payment');
+    const { pdf, fileName } = await slipPdf(payment.id, true);
+    sendPdf(res, pdf, fileName, !!req.query.download);
 });
 
 /** Account statement of a plot the customer owns. */

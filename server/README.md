@@ -133,6 +133,8 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET/POST | `/api/properties/:id/payments` | payments:read / write | Paid payments are posted to the ledger |
 | POST | `/api/payments/:id/confirm` | payments:write | Pending (e.g. cheque) → paid |
 | GET | `/api/payments/:id/receipt` | payments:read | Receipt data |
+| GET | `/api/payments/:id/slip[?download=1]` | payments:read | Payment slip as an A5 PDF |
+| POST | `/api/payments/:id/slip/email` | payments:write | `{ to? }`: emails the slip PDF (customer's email by default) and notes it on the plot |
 | GET | `/api/reports/overview` | reports:read | Dashboard: plots by status, customers, received this month |
 | GET | `/api/reports/portfolio` | reports:read | Every plot with owner, terms, payments and summary |
 | GET | `/api/accounts?view=tree\|flat&asOf=` | accounts:read | Chart of accounts with `balance` (groups include sub-accounts) |
@@ -165,6 +167,7 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET | `/properties/:id` | Detail + installment schedule (404 if not theirs) |
 | GET | `/payments` | Payments they made |
 | GET | `/payments/:id/receipt` | Payment slip / receipt |
+| GET | `/payments/:id/slip` | Slip PDF of their own payment |
 | GET | `/properties/:id/statement` | Account statement (earlier owners' payments show without whose they were) |
 | GET | `/documents/:id/file` | Documents the office shared with the owner |
 
@@ -207,3 +210,9 @@ Pricing works the same way as the web form, but **the server always computes it*
    `maintenance` payment clears the receivable. Bills: Dr the expense (or 1320 for capital work) /
    Cr cash/bank if paid now, else Cr 2210 Contractor Payables until paid.
 6. **Use `.gt(0)` / `.lt(0)` on Decimals, never `isPositive()`.** decimal.js treats 0 as positive.
+
+## Email
+
+Payment slips are emailed through SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`,
+`SMTP_PASS`, `MAIL_FROM`; see `.env.example`). Without `SMTP_HOST`, development saves each email
+as an `.eml` file in `tmp/outbox/` (open it in Mail to check it) and production refuses to send.

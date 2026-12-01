@@ -24,6 +24,17 @@ const EnvSchema = z.object({
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     /** Login / password-reset attempts allowed per IP per 15 minutes. */
     AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
+
+    /** Outgoing email (payment slips). Without SMTP_HOST, development saves emails to OUTBOX_DIR instead. */
+    SMTP_HOST: z.string().optional(),
+    SMTP_PORT: z.coerce.number().int().positive().default(587),
+    /** true for port 465 (TLS from the start); false for 587 (STARTTLS). */
+    SMTP_SECURE: z.stringbool().default(false),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
+    /** e.g. "Royal Estates <accounts@royalestates.pk>" */
+    MAIL_FROM: z.string().optional(),
+    OUTBOX_DIR: z.string().default('tmp/outbox'),
 });
 
 const parsed = EnvSchema.safeParse(process.env);
