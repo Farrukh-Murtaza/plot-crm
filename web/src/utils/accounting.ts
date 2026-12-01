@@ -19,6 +19,7 @@ export const SOURCE_LABELS: Record<JournalSource, string> = {
     BILLING: 'Monthly billing',
     TRANSFER: 'Plot transfer',
     CANCELLATION: 'Cancellation',
+    EXPENSE: 'Expense / bill',
     DEVELOPMENT: 'Development',
     REVERSAL: 'Reversal',
 };
@@ -43,3 +44,7 @@ export const thisFiscalYear = (d = new Date()) => {
     const start = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
     return { from: `${start}-07-01`, to: `${start + 1}-06-30`, name: `FY ${start}-${String(start + 1).slice(2)}` };
 };
+
+/** "2026-12" → "December 2026" */
+export const monthName = (period: string) =>
+    new Date(`${period}-01T00:00:00`).toLocaleDateString('en-PK', { month: 'long', year: 'numeric' });

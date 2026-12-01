@@ -16,6 +16,8 @@ interface AddPaymentFormProps {
     onSave: (data: NewPayment) => void;
     onCancel: () => void;
     isLoading?: boolean;
+    /** Pre-filled values, e.g. type 'maintenance' and the amount owed when collecting dues. */
+    initial?: Partial<NewPayment>;
 }
 
 
@@ -34,8 +36,9 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
     onSave,
     onCancel,
     isLoading = false,
+    initial,
 }) => {
-    const [formData, setFormData] = useState<NewPayment>(emptyForm);
+    const [formData, setFormData] = useState<NewPayment>(() => ({ ...emptyForm(), ...initial }));
     const [error, setError] = useState<string | null>(null);
 
     const handleChange = (

@@ -7,6 +7,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { NewPayment, Person } from '../types/types';
 import { api, qs } from './client';
 import { ACCOUNTING_KEY } from './accounting';
+
+/** Dues figures (society.ts) change with every payment; kept here to avoid an import cycle. */
+const SOCIETY_KEY = ['society'] as const;
 import { fromDetail, fromListItem, fromPortfolioItem, toPerson, toPersonInput } from './mappers';
 import type {
     ApiCustomerListItem,
@@ -48,6 +51,7 @@ const useInvalidateBusinessData = () => {
             qc.invalidateQueries({ queryKey: keys.reports }),
             // Payments, sales, transfers and cancellations all post to the books.
             qc.invalidateQueries({ queryKey: ACCOUNTING_KEY }),
+            qc.invalidateQueries({ queryKey: SOCIETY_KEY }),
         ]);
 };
 

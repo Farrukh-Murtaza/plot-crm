@@ -120,6 +120,7 @@ const toPlot = (p: ApiPropertyBase) => ({
     isParkFace: p.isParkFace,
     isCorner: p.isCorner,
     isFortyFeet: p.isFortyFeet,
+    projectId: p.projectId,
 });
 
 /** List rows only carry the owner's name/phone and the total price. */

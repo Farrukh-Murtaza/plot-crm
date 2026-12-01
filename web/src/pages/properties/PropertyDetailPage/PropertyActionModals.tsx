@@ -29,6 +29,8 @@ interface PropertyActionModalsProps {
     onSaveEditOwner: (data: OwnerEditData) => void;
 
     addPaymentOpen: boolean;
+    /** e.g. type 'maintenance' and the amount owed when collecting dues. */
+    addPaymentInitial?: Partial<NewPayment>;
     onCloseAddPayment: () => void;
     onSaveAddPayment: (data: NewPayment) => void;
 
@@ -65,6 +67,7 @@ export const PropertyActionModals = ({
     onCloseEditOwner,
     onSaveEditOwner,
     addPaymentOpen,
+    addPaymentInitial,
     onCloseAddPayment,
     onSaveAddPayment,
     addNoteOpen,
@@ -139,7 +142,8 @@ export const PropertyActionModals = ({
             >
                 <ErrorBanner error={addPaymentOpen ? error : null} />
                 <AddPaymentForm
-                    key={addPaymentOpen ? 'open' : 'closed'}
+                    key={addPaymentOpen ? `open-${addPaymentInitial?.type ?? ''}` : 'closed'}
+                    initial={addPaymentInitial}
                     onSave={onSaveAddPayment}
                     onCancel={onCloseAddPayment}
                     isLoading={isLoading}

@@ -20,6 +20,10 @@ import VoucherForm from './pages/accounting/VoucherForm';
 import VoucherDetail from './pages/accounting/VoucherDetail';
 import FinancialStatements from './pages/accounting/FinancialStatements';
 import FiscalPeriods from './pages/accounting/FiscalPeriods';
+import Projects from './pages/society/Projects';
+import ProjectDetail from './pages/society/ProjectDetail';
+import Expenses from './pages/society/Expenses';
+import MonthlyDues from './pages/society/MonthlyDues';
 import { RequireAuth } from './auth/RequireAuth';
 
 /**
@@ -47,6 +51,12 @@ function App() {
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
+
+        {/* Society */}
+        <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />
+        <Route path="/projects/:id" element={<RequireAuth permission="properties:read"><ProjectDetail /></RequireAuth>} />
+        <Route path="/expenses" element={<RequireAuth permission="accounts:read"><Expenses /></RequireAuth>} />
+        <Route path="/dues" element={<RequireAuth permission="payments:read"><MonthlyDues /></RequireAuth>} />
 
         {/* Accounts */}
         <Route path="/accounts" element={<RequireAuth permission="accounts:read"><ChartOfAccounts /></RequireAuth>} />

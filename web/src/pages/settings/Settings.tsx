@@ -21,6 +21,8 @@ const validate = (s: AppSettings): string | null => {
         if (pct < 0 || pct > 100) return 'Premiums must be between 0 and 100%.';
     }
     if (s.defaultPlanYears < 1) return 'Default plan duration must be at least 1 year.';
+    if (s.duesRatePerMarla < 0) return 'The dues rate cannot be negative.';
+    if (!Number.isInteger(s.duesDueDay) || s.duesDueDay < 1 || s.duesDueDay > 28) return 'The dues due day must be between 1 and 28.';
     return null;
 };
 
@@ -151,6 +153,15 @@ export const Settings = () => {
                             placeholder=""
                         />
                         <TextField label="Plan Duration (Years)" {...number('defaultPlanYears')} />
+                    </div>
+                </Card>
+
+                <Card className="p-6">
+                    <h2 className="mb-1 text-lg font-semibold text-foreground">Monthly Dues</h2>
+                    <p className="mb-4 text-sm text-muted-foreground">Development / maintenance charges billed to every owned plot each month, by plot size.</p>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <TextField label="Rate per Marla per Month (PKR)" helperText="0 turns monthly billing off." {...number('duesRatePerMarla')} />
+                        <TextField label="Due on day of the month" helperText="1 to 28" {...number('duesDueDay')} />
                     </div>
                 </Card>
 

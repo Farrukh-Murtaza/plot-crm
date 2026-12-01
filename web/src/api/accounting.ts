@@ -7,7 +7,7 @@ import { api, qs } from './client';
 import type { Money, Page } from './types';
 
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
-export type JournalSource = 'MANUAL' | 'OPENING' | 'PAYMENT' | 'BILLING' | 'TRANSFER' | 'CANCELLATION' | 'DEVELOPMENT' | 'REVERSAL';
+export type JournalSource = 'MANUAL' | 'OPENING' | 'PAYMENT' | 'BILLING' | 'TRANSFER' | 'CANCELLATION' | 'EXPENSE' | 'DEVELOPMENT' | 'REVERSAL';
 
 export interface ApiAccount {
     id: string;

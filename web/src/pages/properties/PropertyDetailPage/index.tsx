@@ -35,6 +35,8 @@ import { DocumentsSection } from './DocumentsSection';
 import { NotesSection } from './NotesSection';
 import { PropertyActionModals } from './PropertyActionModals';
 import { SaleHistoryCard } from './SaleHistoryCard';
+import { DuesCard } from './DuesCard';
+import { monthName } from '../../../utils/accounting';
 
 type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote' | 'transfer' | 'cancelSale' | 'upload';
 
@@ -59,6 +61,7 @@ export const PropertyDetailPage = () => {
     const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
     const [openModal, setOpenModal] = useState<ModalKey | null>(null);
+    const [paymentInitial, setPaymentInitial] = useState<Partial<NewPayment> | undefined>(undefined);
 
     const mutations = {
         editPlot: updateTerms, bookPlot: bookProperty, editOwner: saveOwner, addPayment, addNote,
@@ -183,7 +186,7 @@ export const PropertyDetailPage = () => {
                                 pendingAmount={property.financialData?.pendingAmount ?? 0}
                                 filter={paymentFilter}
                                 onFilterChange={setPaymentFilter}
-                                onAddPayment={can('payments:write') ? () => setOpenModal('addPayment') : undefined}
+                                onAddPayment={can('payments:write') ? () => { setPaymentInitial(undefined); setOpenModal('addPayment'); } : undefined}
                                 onConfirmPayment={can('payments:write') ? (paymentId) => confirmPayment.mutate(paymentId) : undefined}
                                 confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
                                 confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
@@ -201,10 +204,24 @@ export const PropertyDetailPage = () => {
                     {/* Sidebar */}
                     <div className="space-y-6">
                         <QuickActionsCard
-                            onAddPayment={isOwned && can('payments:write') ? () => setOpenModal('addPayment') : undefined}
+                            onAddPayment={isOwned && can('payments:write') ? () => { setPaymentInitial(undefined); setOpenModal('addPayment'); } : undefined}
                             onTransfer={isOwned && canSell ? () => setOpenModal('transfer') : undefined}
                             onUploadDocument={can('properties:write') ? () => setOpenModal('upload') : undefined}
                             onCancelSale={isOwned && canSell ? () => setOpenModal('cancelSale') : undefined}
+                        />
+
+                        <DuesCard
+                            propertyId={property.id}
+                            onReceive={can('payments:write')
+                                ? (dues) => {
+                                    setPaymentInitial({
+                                        type: 'maintenance',
+                                        amount: Number(dues.balance),
+                                        description: dues.oldestUnpaid ? `Monthly dues from ${monthName(dues.oldestUnpaid)}` : 'Monthly dues',
+                                    });
+                                    setOpenModal('addPayment');
+                                }
+                                : undefined}
                         />
 
                         <DocumentsSection
@@ -233,6 +250,7 @@ export const PropertyDetailPage = () => {
                 onCloseEditOwner={closeModal}
                 onSaveEditOwner={handleSaveEditOwner}
                 addPaymentOpen={openModal === 'addPayment'}
+                addPaymentInitial={paymentInitial}
                 onCloseAddPayment={closeModal}
                 onSaveAddPayment={handleSaveAddPayment}
                 addNoteOpen={openModal === 'addNote'}

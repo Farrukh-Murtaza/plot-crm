@@ -199,6 +199,8 @@ export interface Property {
     isCorner: boolean;
     /** Faces a 40-ft road. */
     isFortyFeet?: boolean;
+    /** The society phase this plot is in. */
+    projectId?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -282,6 +284,11 @@ export interface AppSettings {
     defaultPlanYears: number;
 
     receiptPrefix: string;
+
+    /** Monthly development / maintenance dues per marla; 0 = not billed. */
+    duesRatePerMarla: number;
+    /** Day of the month the dues are due. */
+    duesDueDay: number;
 }
 
 /* -------------------------------------------------------------------------- */

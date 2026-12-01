@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultInstallmentType: 'monthly',
     defaultPlanYears: 1,
     receiptPrefix: 'R',
+    duesRatePerMarla: 0,
+    duesDueDay: 10,
 };
 
 export const settingsStore = createStore<AppSettings>('royal-estates:v1:settings', () => DEFAULT_SETTINGS);
@@ -34,6 +36,8 @@ interface ApiSettings {
     defaultInstallmentType: InstallmentType;
     defaultPlanYears: number;
     receiptPrefix: string;
+    duesRatePerMarla: string;
+    duesDueDay: number;
 }
 
 const fromApi = (s: ApiSettings): AppSettings => ({
@@ -47,6 +51,8 @@ const fromApi = (s: ApiSettings): AppSettings => ({
     defaultInstallmentType: s.defaultInstallmentType,
     defaultPlanYears: s.defaultPlanYears,
     receiptPrefix: s.receiptPrefix,
+    duesRatePerMarla: Number(s.duesRatePerMarla ?? 0),
+    duesDueDay: s.duesDueDay ?? 10,
 });
 
 /**
@@ -61,6 +67,7 @@ export const saveSettings = async (settings: AppSettings) => {
         defaultRatePerMarla: String(settings.defaultRatePerMarla),
         defaultCornerPremium: String(settings.defaultCornerPremium),
         defaultParkFacePremium: String(settings.defaultParkFacePremium),
+        duesRatePerMarla: String(settings.duesRatePerMarla),
     });
     settingsStore.set(fromApi(saved));
 };

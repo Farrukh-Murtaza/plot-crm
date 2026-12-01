@@ -17,6 +17,9 @@ export type Permission =
     | 'journal:read'
     | 'journal:write'
     | 'periods:manage'
+    | 'projects:write'
+    | 'expenses:write'
+    | 'billing:write'
     | 'reports:read'
     | 'portal:self';
 

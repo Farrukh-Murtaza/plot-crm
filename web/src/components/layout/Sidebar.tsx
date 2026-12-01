@@ -2,14 +2,17 @@ import {
     BarChart3,
     BookOpen,
     Building2,
+    CalendarClock,
     CalendarRange,
     ChevronLeft,
     ChevronRight,
     Home,
     FileSpreadsheet,
+    HardHat,
     KeyRound,
     Landmark,
     LayoutDashboard,
+    Receipt,
     LogOut,
     Settings,
     Users,
@@ -57,6 +60,13 @@ const navigation: NavItem[] = [
     },
 ];
 
+/** Running the society: shown under a "Society" heading. */
+const societyNavigation: NavItem[] = [
+    { label: "Projects", icon: HardHat, href: "/projects", permission: "properties:read" },
+    { label: "Expenses", icon: Receipt, href: "/expenses", permission: "accounts:read" },
+    { label: "Monthly Dues", icon: CalendarClock, href: "/dues", permission: "payments:read" },
+];
+
 /** The books: shown under an "Accounts" heading. */
 const accountsNavigation: NavItem[] = [
     { label: "Chart of Accounts", icon: BookOpen, href: "/accounts", permission: "accounts:read" },
@@ -72,7 +82,10 @@ export const Sidebar = ({
     const { user, can, signOut } = useAuth();
     const allowed = (item: NavItem) => !item.permission || can(item.permission);
     const items = navigation.filter(allowed);
-    const accountItems = accountsNavigation.filter(allowed);
+    const sections = [
+        { title: "Society", items: societyNavigation.filter(allowed) },
+        { title: "Accounts", items: accountsNavigation.filter(allowed) },
+    ].filter((section) => section.items.length > 0);
 
     return (
         <aside
@@ -169,18 +182,18 @@ export const Sidebar = ({
                     />
                 ))}
 
-                {accountItems.length > 0 && (
-                    <>
+                {sections.map((section) => (
+                    <div key={section.title} className="space-y-1">
                         {collapsed ? (
                             <div className="mx-3 my-3 border-t border-border" />
                         ) : (
-                            <p className="px-3 pt-5 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Accounts</p>
+                            <p className="px-3 pt-5 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.title}</p>
                         )}
-                        {accountItems.map((item) => (
+                        {section.items.map((item) => (
                             <SidebarNavItem key={item.label} label={item.label} icon={item.icon} to={item.href} collapsed={collapsed} />
                         ))}
-                    </>
-                )}
+                    </div>
+                ))}
             </nav>
 
             {/* Bottom Navigation */}
