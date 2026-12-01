@@ -29,6 +29,19 @@ Node.js + TypeScript + Express 5 + PostgreSQL + Prisma 7.
    ```
    Sign in as the seed admin; you'll be asked to change the password first.
 
+## Running with the web app
+
+Run both, each in its own terminal:
+
+```sh
+cd server && npm run dev   # API on :4000
+cd web && npm run dev      # app on http://localhost:5173
+```
+
+Vite proxies `/api` to `:4000` (`web/vite.config.ts`), so the refresh cookie is same-origin.
+Data access lives in `web/src/api/`: `client.ts` (tokens), `queries.ts` (React Query hooks) and
+`mappers.ts` (API shapes → the UI's types).
+
 ## Scripts
 
 | Script | What it does |
@@ -101,9 +114,11 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET | `/api/customers/:id` | customers:read | With current & previous plots, portal access |
 | GET | `/api/customers/:id/payments` | customers:read + payments:read | |
 | POST/PATCH | `/api/customers[/:id]` | customers:write | Same fields as the web `Person` |
+| DELETE | `/api/customers/:id` | customers:write | Only if they have no plots, nominee links, payments or login (409 otherwise) |
 | GET | `/api/properties?status=&size=&block=&q=&isCorner=&page=` | properties:read | Sorted by plot number |
 | GET | `/api/properties/:id` | properties:read | Detail + `summary` (paid, pending, installment schedule) |
 | POST/PATCH | `/api/properties[/:id]` | properties:write | Plot details |
+| POST | `/api/properties/:id/notes` | properties:write | `{ content }` |
 | POST | `/api/properties/:id/sale` | sales:write | Book/sell: buyer, nominee, terms, optional down-payment receipt |
 | PUT | `/api/properties/:id/sale/terms` | sales:write | Change price / plan |
 | PUT/DELETE | `/api/properties/:id/nominee` | sales:write | |
@@ -111,6 +126,8 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET/POST | `/api/properties/:id/payments` | payments:read / write | Paid payments are posted to the ledger |
 | POST | `/api/payments/:id/confirm` | payments:write | Pending (e.g. cheque) → paid |
 | GET | `/api/payments/:id/receipt` | payments:read | Receipt data |
+| GET | `/api/reports/overview` | reports:read | Dashboard: plots by status, customers, received this month |
+| GET | `/api/reports/portfolio` | reports:read | Every plot with owner, terms, payments and summary |
 | … | `/api/accounts`, `/api/journal-entries`, `/api/reports/trial-balance` | accounts / journal / reports | See permissions |
 
 **Customer portal** (`/api/me`, CUSTOMER only, own data only)
