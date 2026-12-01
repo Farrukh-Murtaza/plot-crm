@@ -1,10 +1,14 @@
 import {
     BarChart3,
+    BookOpen,
     Building2,
+    CalendarRange,
     ChevronLeft,
     ChevronRight,
     Home,
+    FileSpreadsheet,
     KeyRound,
+    Landmark,
     LayoutDashboard,
     LogOut,
     Settings,
@@ -53,12 +57,22 @@ const navigation: NavItem[] = [
     },
 ];
 
+/** The books: shown under an "Accounts" heading. */
+const accountsNavigation: NavItem[] = [
+    { label: "Chart of Accounts", icon: BookOpen, href: "/accounts", permission: "accounts:read" },
+    { label: "Vouchers", icon: FileSpreadsheet, href: "/vouchers", permission: "journal:read" },
+    { label: "Statements", icon: Landmark, href: "/statements", permission: "reports:read" },
+    { label: "Fiscal Periods", icon: CalendarRange, href: "/fiscal-periods", permission: "accounts:read" },
+];
+
 export const Sidebar = ({
     collapsed,
     onToggle,
 }: SidebarProps) => {
     const { user, can, signOut } = useAuth();
-    const items = navigation.filter((item) => !item.permission || can(item.permission));
+    const allowed = (item: NavItem) => !item.permission || can(item.permission);
+    const items = navigation.filter(allowed);
+    const accountItems = accountsNavigation.filter(allowed);
 
     return (
         <aside
@@ -143,7 +157,7 @@ export const Sidebar = ({
             </div>
 
             {/* Navigation */}
-            <nav className="flex-1 space-y-1 p-3">
+            <nav className="flex-1 space-y-1 overflow-y-auto p-3">
                 {items.map((item) => (
                     <SidebarNavItem
                         key={item.label}
@@ -154,6 +168,19 @@ export const Sidebar = ({
                         end={item.href === "/dashboard"}
                     />
                 ))}
+
+                {accountItems.length > 0 && (
+                    <>
+                        {collapsed ? (
+                            <div className="mx-3 my-3 border-t border-border" />
+                        ) : (
+                            <p className="px-3 pt-5 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Accounts</p>
+                        )}
+                        {accountItems.map((item) => (
+                            <SidebarNavItem key={item.label} label={item.label} icon={item.icon} to={item.href} collapsed={collapsed} />
+                        ))}
+                    </>
+                )}
             </nav>
 
             {/* Bottom Navigation */}

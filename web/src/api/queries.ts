@@ -6,6 +6,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NewPayment, Person } from '../types/types';
 import { api, qs } from './client';
+import { ACCOUNTING_KEY } from './accounting';
 import { fromDetail, fromListItem, fromPortfolioItem, toPerson, toPersonInput } from './mappers';
 import type {
     ApiCustomerListItem,
@@ -45,6 +46,8 @@ const useInvalidateBusinessData = () => {
             qc.invalidateQueries({ queryKey: keys.properties }),
             qc.invalidateQueries({ queryKey: keys.customers }),
             qc.invalidateQueries({ queryKey: keys.reports }),
+            // Payments, sales, transfers and cancellations all post to the books.
+            qc.invalidateQueries({ queryKey: ACCOUNTING_KEY }),
         ]);
 };
 

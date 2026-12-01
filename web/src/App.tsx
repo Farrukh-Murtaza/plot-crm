@@ -13,6 +13,13 @@ import Reports from './pages/reports/Reports';
 import Settings from './pages/settings/Settings';
 import MyPlots from './pages/portal/MyPlots';
 import ReceiptPage from './pages/receipts/ReceiptPage';
+import ChartOfAccounts from './pages/accounting/ChartOfAccounts';
+import AccountLedger from './pages/accounting/AccountLedger';
+import Vouchers from './pages/accounting/Vouchers';
+import VoucherForm from './pages/accounting/VoucherForm';
+import VoucherDetail from './pages/accounting/VoucherDetail';
+import FinancialStatements from './pages/accounting/FinancialStatements';
+import FiscalPeriods from './pages/accounting/FiscalPeriods';
 import { RequireAuth } from './auth/RequireAuth';
 
 /**
@@ -40,6 +47,15 @@ function App() {
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
+
+        {/* Accounts */}
+        <Route path="/accounts" element={<RequireAuth permission="accounts:read"><ChartOfAccounts /></RequireAuth>} />
+        <Route path="/accounts/:id" element={<RequireAuth permission="accounts:read"><AccountLedger /></RequireAuth>} />
+        <Route path="/vouchers" element={<RequireAuth permission="journal:read"><Vouchers /></RequireAuth>} />
+        <Route path="/vouchers/new" element={<RequireAuth permission="journal:write"><VoucherForm /></RequireAuth>} />
+        <Route path="/vouchers/:id" element={<RequireAuth permission="journal:read"><VoucherDetail /></RequireAuth>} />
+        <Route path="/statements" element={<RequireAuth permission="reports:read"><FinancialStatements /></RequireAuth>} />
+        <Route path="/fiscal-periods" element={<RequireAuth permission="accounts:read"><FiscalPeriods /></RequireAuth>} />
 
         {/* Customer portal */}
         <Route path="/portal" element={<RequireAuth permission="portal:self"><MyPlots /></RequireAuth>} />

@@ -1,0 +1,219 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { Button, Card, Select, TextField } from '../../components/ui';
+import { useAccounts, usePostVoucher } from '../../api/accounting';
+import { errorMessage } from '../../api/client';
+import { todayISO } from '../../utils/helper';
+import { formatAmount } from '../../utils/accounting';
+
+interface Line {
+    key: number;
+    accountId: string;
+    debit: string;
+    credit: string;
+    memo: string;
+}
+
+let nextKey = 1;
+const emptyLine = (): Line => ({ key: nextKey++, accountId: '', debit: '', credit: '', memo: '' });
+
+const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
+/** Sum in paisa, so 0.1 + 0.2 adds up exactly. */
+const paisa = (v: string) => (MONEY.test(v.trim()) ? Math.round(Number(v) * 100) : 0);
+
+const TYPE_OPTIONS = [
+    { value: 'MANUAL', label: 'Journal voucher' },
+    { value: 'OPENING', label: 'Opening balances' },
+];
+
+/** A manual journal voucher: any number of lines, debits must equal credits. */
+export const VoucherForm = () => {
+    const navigate = useNavigate();
+    const { data: accounts = [] } = useAccounts();
+    const post = usePostVoucher();
+    const [date, setDate] = useState(todayISO);
+    const [sourceType, setSourceType] = useState<'MANUAL' | 'OPENING'>('MANUAL');
+    const [description, setDescription] = useState('');
+    const [reference, setReference] = useState('');
+    const [lines, setLines] = useState<Line[]>(() => [emptyLine(), emptyLine()]);
+    const [error, setError] = useState<string | null>(null);
+
+    const accountOptions = useMemo(
+        () => accounts.filter((a) => !a.isGroup && a.isActive).map((a) => ({ value: a.id, label: `${a.code} ${a.name}` })),
+        [accounts],
+    );
+
+    const totalDebit = lines.reduce((s, l) => s + paisa(l.debit), 0);
+    const totalCredit = lines.reduce((s, l) => s + paisa(l.credit), 0);
+    const difference = totalDebit - totalCredit;
+
+    const update = (key: number, patch: Partial<Line>) =>
+        setLines((ls) =>
+            ls.map((l) => {
+                if (l.key !== key) return l;
+                const next = { ...l, ...patch };
+                // A line is either a debit or a credit: typing one clears the other.
+                if (patch.debit) next.credit = '';
+                if (patch.credit) next.debit = '';
+                return next;
+            }),
+        );
+
+    /** Fill the selected line with whatever balances the voucher. */
+    const balanceInto = (key: number) => {
+        const diff = lines.filter((l) => l.key !== key).reduce((s, l) => s + paisa(l.debit) - paisa(l.credit), 0);
+        if (diff === 0) return;
+        const amount = (Math.abs(diff) / 100).toFixed(2).replace(/\.00$/, '');
+        update(key, diff > 0 ? { credit: amount } : { debit: amount });
+    };
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        const used = lines.filter((l) => l.accountId || l.debit || l.credit);
+        const problem =
+            (!description.trim() ? 'Enter a description.' : null) ??
+            (used.length < 2 ? 'A voucher needs at least two lines.' : null) ??
+            used.map((l, i) =>
+                !l.accountId ? `Line ${i + 1}: choose an account.` :
+                !l.debit && !l.credit ? `Line ${i + 1}: enter a debit or a credit.` :
+                (l.debit && !MONEY.test(l.debit.trim())) || (l.credit && !MONEY.test(l.credit.trim())) ? `Line ${i + 1}: amounts are numbers with at most 2 decimals.` :
+                paisa(l.debit) + paisa(l.credit) === 0 ? `Line ${i + 1}: the amount can't be zero.` : null,
+            ).find(Boolean) ??
+            (difference !== 0 ? `Debits and credits differ by ${formatAmount(Math.abs(difference) / 100)}.` : null);
+        setError(problem ?? null);
+        if (problem) return;
+
+        post.mutate(
+            {
+                date,
+                sourceType,
+                description: description.trim(),
+                reference: reference.trim() || undefined,
+                lines: used.map((l) => ({
+                    accountId: l.accountId,
+                    debit: l.debit.trim() || undefined,
+                    credit: l.credit.trim() || undefined,
+                    memo: l.memo.trim() || undefined,
+                })),
+            },
+            { onSuccess: (v) => navigate(`/vouchers/${v.id}`, { replace: true }) },
+        );
+    };
+
+    return (
+        <DashboardLayout title="New Voucher" icon={FileSpreadsheet} onBack={() => navigate('/vouchers')}>
+            <form onSubmit={handleSubmit} className="space-y-6">
+                <Card className="grid grid-cols-1 gap-4 p-6 md:grid-cols-4">
+                    <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+                    <Select label="Type" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'MANUAL' | 'OPENING')} options={TYPE_OPTIONS} placeholder="" />
+                    <div className="md:col-span-2">
+                        <TextField label="Reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bill no., cheque no.…" />
+                    </div>
+                    <div className="md:col-span-4">
+                        <TextField
+                            label="Description"
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            placeholder={sourceType === 'OPENING' ? 'Opening balances as of …' : 'e.g. Electricity bill for site office, November'}
+                            required
+                        />
+                    </div>
+                </Card>
+
+                <Card className="p-6">
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead>
+                                <tr className="text-xs text-muted-foreground">
+                                    <th className="w-8 px-2 py-2 text-left">#</th>
+                                    <th className="min-w-64 px-2 py-2 text-left">Account</th>
+                                    <th className="w-40 px-2 py-2 text-right">Debit</th>
+                                    <th className="w-40 px-2 py-2 text-right">Credit</th>
+                                    <th className="min-w-48 px-2 py-2 text-left">Memo</th>
+                                    <th className="w-16" />
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {lines.map((l, i) => (
+                                    <tr key={l.key} className="align-top">
+                                        <td className="px-2 py-3 text-muted-foreground">{i + 1}</td>
+                                        <td className="px-2 py-1">
+                                            <Select
+                                                value={l.accountId}
+                                                onChange={(e) => update(l.key, { accountId: e.target.value })}
+                                                options={accountOptions}
+                                                placeholder="Choose account"
+                                                aria-label={`Line ${i + 1} account`}
+                                            />
+                                        </td>
+                                        <td className="px-2 py-1">
+                                            <TextField inputMode="decimal" value={l.debit} onChange={(e) => update(l.key, { debit: e.target.value })} className="text-right" aria-label={`Line ${i + 1} debit`} />
+                                        </td>
+                                        <td className="px-2 py-1">
+                                            <TextField inputMode="decimal" value={l.credit} onChange={(e) => update(l.key, { credit: e.target.value })} className="text-right" aria-label={`Line ${i + 1} credit`} />
+                                        </td>
+                                        <td className="px-2 py-1">
+                                            <TextField value={l.memo} onChange={(e) => update(l.key, { memo: e.target.value })} aria-label={`Line ${i + 1} memo`} />
+                                        </td>
+                                        <td className="whitespace-nowrap px-2 py-3 text-right">
+                                            {difference !== 0 && !l.debit && !l.credit && (
+                                                <button type="button" onClick={() => balanceInto(l.key)} className="mr-1 text-xs text-primary hover:underline" title="Fill in the amount that balances the voucher">
+                                                    Balance
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                disabled={lines.length <= 2}
+                                                onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                                                className="rounded p-1 text-muted-foreground hover:bg-danger/10 hover:text-danger disabled:opacity-30"
+                                                aria-label={`Remove line ${i + 1}`}
+                                            >
+                                                <Trash2 size={16} />
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                            <tfoot>
+                                <tr className="border-t border-border font-semibold">
+                                    <td />
+                                    <td className="px-2 py-3">
+                                        <Button type="button" variant="ghost" onClick={() => setLines((ls) => [...ls, emptyLine()])}>
+                                            <Plus size={16} className="mr-1" /> Add line
+                                        </Button>
+                                    </td>
+                                    <td className="px-2 py-3 text-right tabular-nums">{formatAmount(totalDebit / 100)}</td>
+                                    <td className="px-2 py-3 text-right tabular-nums">{formatAmount(totalCredit / 100)}</td>
+                                    <td className="px-2 py-3" colSpan={2}>
+                                        {difference === 0 ? (
+                                            totalDebit > 0 && <span className="flex items-center gap-1 text-success"><CheckCircle size={16} /> Balanced</span>
+                                        ) : (
+                                            <span className="text-danger">
+                                                Difference {formatAmount(Math.abs(difference) / 100)} ({difference > 0 ? 'more debit' : 'more credit'})
+                                            </span>
+                                        )}
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </Card>
+
+                {(error || post.error) && (
+                    <p role="alert" className="whitespace-pre-line text-sm text-danger">{error || errorMessage(post.error)}</p>
+                )}
+
+                <div className="flex justify-end gap-3">
+                    <Button type="button" variant="secondary" onClick={() => navigate('/vouchers')}>Cancel</Button>
+                    <Button type="submit" loading={post.isPending} disabled={difference !== 0 || totalDebit === 0}>
+                        Post Voucher
+                    </Button>
+                </div>
+            </form>
+        </DashboardLayout>
+    );
+};
+
+export default VoucherForm;
