@@ -10,4 +10,11 @@ export default defineConfig({
     tailwindcss(),
     babel({ presets: [reactCompilerPreset()] })
   ],
+  server: {
+    // The API runs on :4000. Proxying keeps it same-origin, so the httpOnly
+    // refresh cookie works without CORS credentials in development.
+    proxy: {
+      '/api': 'http://localhost:4000',
+    },
+  },
 })

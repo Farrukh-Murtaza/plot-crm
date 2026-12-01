@@ -1,30 +1,26 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { TextField } from '../components/ui/TextField';
 import { PasswordField } from '../components/ui/PasswordField';
 import { Building2, Mail } from 'lucide-react';
 import { AuthLayout } from '../components/AuthLayout';
 import { Card } from '../components/ui/Card';
+import { errorMessage } from '../api/client';
+import { FullPageSpinner } from '../auth/RequireAuth';
+import { homePath, useAuth } from '../auth/useAuth';
 
-// Types
 interface LoginFormData {
+    /** Email (staff) or mobile number (customers). */
     email: string;
     password: string;
     rememberMe: boolean;
 }
 
-interface LoginResponse {
-    success: boolean;
-    user?: {
-        email: string;
-        role: 'admin' | 'customer';
-    };
-    error?: string;
-}
-
 const Login: React.FC = () => {
     const navigate = useNavigate();
+    const location = useLocation();
+    const { status, user, signIn } = useAuth();
     const [formData, setFormData] = useState<LoginFormData>({
         email: '',
         password: '',
@@ -42,59 +38,31 @@ const Login: React.FC = () => {
         }));
     };
 
-    // Handle form submission
     const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
         e.preventDefault();
         setError('');
         setLoading(true);
 
         try {
-            // Simulate API call
-            const response = await simulateLogin(formData.email, formData.password);
-
-            if (response.success && response.user) {
-                // Store user data
-                localStorage.setItem('user', JSON.stringify(response.user));
-                if (formData.rememberMe) {
-                    localStorage.setItem('rememberMe', 'true');
-                }
-                navigate('/dashboard');
-            } else {
-                setError(response.error || 'Invalid email or password');
+            const signedIn = await signIn(formData.email.trim(), formData.password, formData.rememberMe);
+            if (signedIn.mustChangePassword) {
+                navigate('/change-password', { replace: true });
+                return;
             }
+            const from = (location.state as { from?: string } | null)?.from;
+            navigate(from && signedIn.role !== 'CUSTOMER' ? from : homePath(signedIn.role), { replace: true });
         } catch (err) {
-            setError(`An unexpected error occurred. Please try again. : ${err}`);
+            setError(errorMessage(err));
         } finally {
             setLoading(false);
         }
     };
 
-    // Mock login function
-    const simulateLogin = (email: string, password: string): Promise<LoginResponse> => {
-
-        return new Promise((resolve) => {
-            setTimeout(() => {
-                if (email === 'admin@example.com' && password === 'password') {
-                    resolve({
-                        success: true,
-                        user: { email, role: 'admin' },
-                    });
-                } else if (email === 'user@example.com' && password === 'password') {
-                    resolve({
-                        success: true,
-                        user: { email, role: 'customer' },
-                    });
-                } else {
-                    resolve({
-                        success: false,
-                        error: 'Invalid email or password',
-                    });
-                }
-            }, 1000);
-        });
-    };
-
-
+    if (status === 'loading') return <FullPageSpinner />;
+    // Already signed in (e.g. opened the login page in a new tab).
+    if (user && !loading) {
+        return <Navigate to={user.mustChangePassword ? '/change-password' : homePath(user.role)} replace />;
+    }
 
     return (
         <AuthLayout>
@@ -175,14 +143,14 @@ const Login: React.FC = () => {
 
                     <TextField
                         id="email"
-                        type="email"
+                        type="text"
                         name="email"
-                        label="Email Address"
+                        label="Email or Mobile Number"
                         value={formData.email}
                         onChange={handleChange}
-                        placeholder="admin@example.com"
+                        placeholder="you@example.com or 0300-1234567"
                         required
-                        autoComplete="email"
+                        autoComplete="username"
                         icon={Mail}
                     />
 

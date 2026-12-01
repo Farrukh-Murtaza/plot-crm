@@ -1,0 +1,145 @@
+/**
+ * Fetch wrapper for the Plot CRM API.
+ *
+ * - The access token lives in memory only (never localStorage), so a script
+ *   injected into the page can't read a long-lived credential.
+ * - The refresh token is an httpOnly cookie the browser sends to /api/auth.
+ * - On a 401, the client refreshes once and retries the request. Concurrent
+ *   401s share a single refresh call, because the server rotates the refresh
+ *   token on every use and treats reuse of an old one as theft.
+ */
+
+const BASE = import.meta.env.VITE_API_URL ?? '/api';
+
+export class ApiError extends Error {
+    readonly status: number;
+    readonly details?: unknown;
+
+    constructor(status: number, message: string, details?: unknown) {
+        super(message);
+        this.status = status;
+        this.details = details;
+    }
+
+    /** Field-level messages from a 400 "Validation failed" response, joined for display. */
+    get fullMessage(): string {
+        if (Array.isArray(this.details) && this.details.length) {
+            return this.details
+                .map((d: { path?: string; message?: string }) => (d.path ? `${d.path}: ${d.message}` : d.message))
+                .join('\n');
+        }
+        return this.message;
+    }
+}
+
+export interface Session {
+    accessToken: string;
+    expiresIn: number;
+    user: AuthUser;
+}
+
+export type Role = 'ADMIN' | 'ACCOUNTANT' | 'CUSTOMER';
+
+export interface AuthUser {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    role: Role;
+    personId: string | null;
+    mustChangePassword: boolean;
+    permissions: string[];
+}
+
+let accessToken: string | null = null;
+let refreshing: Promise<Session | null> | null = null;
+/** Told about every new session (or sign-out) so the auth context stays in sync. */
+let onSessionChange: (session: Session | null) => void = () => {};
+
+export const setSessionListener = (listener: (session: Session | null) => void) => {
+    onSessionChange = listener;
+};
+
+export const applySession = (session: Session | null) => {
+    accessToken = session?.accessToken ?? null;
+    onSessionChange(session);
+};
+
+async function parse(res: Response): Promise<unknown> {
+    if (res.status === 204) return null;
+    const text = await res.text();
+    if (!text) return null;
+    try {
+        return JSON.parse(text);
+    } catch {
+        return text;
+    }
+}
+
+async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (init.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    if (accessToken) headers.set('authorization', `Bearer ${accessToken}`);
+    return fetch(`${BASE}${path}`, { ...init, headers, credentials: 'include' });
+}
+
+/** Uses the refresh cookie to get a new access token. Resolves null if not signed in. */
+export function refreshSession(): Promise<Session | null> {
+    refreshing ??= (async () => {
+        try {
+            const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+            const session = res.ok ? ((await res.json()) as Session) : null;
+            applySession(session);
+            return session;
+        } catch {
+            applySession(null);
+            return null;
+        } finally {
+            refreshing = null;
+        }
+    })();
+    return refreshing;
+}
+
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    let res = await raw(path, init);
+
+    const isAuthCall = path.startsWith('/auth/login') || path.startsWith('/auth/refresh');
+    if (res.status === 401 && !isAuthCall && (await refreshSession())) {
+        res = await raw(path, init);
+    }
+
+    const body = await parse(res);
+    if (!res.ok) {
+        const err = body as { error?: string; details?: unknown } | null;
+        throw new ApiError(res.status, err?.error ?? `Request failed (${res.status})`, err?.details);
+    }
+    return body as T;
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+export const api = {
+    get: <T>(path: string) => request<T>(path),
+    post: <T>(path: string, body?: unknown) => request<T>(path, json('POST', body ?? {})),
+    put: <T>(path: string, body?: unknown) => request<T>(path, json('PUT', body ?? {})),
+    patch: <T>(path: string, body?: unknown) => request<T>(path, json('PATCH', body ?? {})),
+    delete: <T = void>(path: string) => request<T>(path, { method: 'DELETE' }),
+};
+
+/** Builds "?a=1&b=2", skipping empty values. */
+export const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== null && value !== '' && value !== 'all') search.set(key, String(value));
+    }
+    const s = search.toString();
+    return s ? `?${s}` : '';
+};
+
+/** A message suitable for showing the user. */
+export const errorMessage = (err: unknown): string =>
+    err instanceof ApiError ? err.fullMessage : err instanceof Error ? err.message : 'Something went wrong';
