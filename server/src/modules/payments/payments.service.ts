@@ -60,6 +60,7 @@ export async function confirmPayment(paymentId: string, opts: { date?: Date; met
         const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { property: { select: { projectId: true } } } });
         if (!payment) throw notFound('Payment');
         if (payment.status === 'paid') throw conflict('This payment is already marked as paid');
+        if (payment.cancellationId) throw conflict('This payment belongs to a cancelled sale and can no longer be confirmed');
         await tx.payment.update({
             where: { id: payment.id },
             data: { status: 'paid', date: opts.date ?? payment.date, method: opts.method ?? payment.method },

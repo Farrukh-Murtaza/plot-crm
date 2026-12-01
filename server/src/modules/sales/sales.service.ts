@@ -6,7 +6,7 @@ import { resolvePerson } from '../customers/customers.service.js';
 import type { NomineeInput, PersonRefInput } from '../customers/person.schema.js';
 import { recordPayment } from '../payments/payments.service.js';
 import { postJournalEntry } from '../journal/journal.service.js';
-import { SYSTEM_ACCOUNTS, transferAdvancesEntry } from '../posting/postingRules.js';
+import { SYSTEM_ACCOUNTS, cancellationEntry, transferAdvancesEntry } from '../posting/postingRules.js';
 import { computePlan, computePrice } from '../properties/propertyMath.js';
 import { getPropertyDetail } from '../properties/properties.service.js';
 
@@ -38,6 +38,16 @@ async function lockProperty(tx: Tx, propertyId: string) {
     });
     if (!property) throw notFound('Property');
     return property;
+}
+
+/** What this person has paid towards this plot, per the ledger (their Customer Advances balance). */
+async function paidBalance(tx: Tx, propertyId: string, personId: string) {
+    const advances = await tx.account.findUniqueOrThrow({ where: { code: SYSTEM_ACCOUNTS.CUSTOMER_ADVANCES } });
+    const sums = await tx.journalLine.aggregate({
+        where: { accountId: advances.id, propertyId, personId },
+        _sum: { debit: true, credit: true },
+    });
+    return (sums._sum.credit ?? ZERO).minus(sums._sum.debit ?? ZERO);
 }
 
 /** Saves price + plan. The server always computes the total itself. */
@@ -211,12 +221,7 @@ export async function transferProperty(
         });
 
         // Seller's paid balance on this plot (Customer Advances) → buyer.
-        const advances = await tx.account.findUniqueOrThrow({ where: { code: SYSTEM_ACCOUNTS.CUSTOMER_ADVANCES } });
-        const sums = await tx.journalLine.aggregate({
-            where: { accountId: advances.id, propertyId, personId: current.personId },
-            _sum: { debit: true, credit: true },
-        });
-        const sellerBalance = (sums._sum.credit ?? ZERO).minus(sums._sum.debit ?? ZERO);
+        const sellerBalance = await paidBalance(tx, propertyId, current.personId);
         if (sellerBalance.gt(0)) {
             await postJournalEntry(tx, {
                 ...transferAdvancesEntry({
@@ -243,6 +248,106 @@ export async function transferProperty(
             });
             await tx.propertyTransfer.update({ where: { id: transfer.id }, data: { feePaymentId: payment.id } });
         }
+    });
+    return getPropertyDetail(propertyId, { includeInternal: true });
+}
+
+/* -------------------------------------------------------------------------- */
+
+/** Numbers the cancel form shows before anything is saved. */
+export async function cancellationPreview(propertyId: string) {
+    const property = await prisma.property.findUnique({
+        where: { id: propertyId },
+        include: {
+            ownerships: { where: { endedAt: null }, include: { person: { select: { id: true, name: true } } }, take: 1 },
+            financials: true,
+        },
+    });
+    if (!property) throw notFound('Property');
+    const current = property.ownerships[0];
+    if (!current) throw unprocessable('This plot has no owner, so there is nothing to cancel');
+    const pendingPayments = await prisma.payment.count({ where: { propertyId, cancellationId: null, status: { not: 'paid' } } });
+    return {
+        owner: current.person,
+        registeredAt: current.registeredAt,
+        totalAmount: property.financials?.totalAmount ?? null,
+        paidAmount: await paidBalance(prisma, propertyId, current.personId),
+        pendingPayments,
+    };
+}
+
+export interface CancelInput {
+    cancelDate: Date;
+    reason: string;
+    /** Kept by the society; the rest of the paid balance is refunded. */
+    deduction: string;
+    refund?: { method: PaymentMethod; reference?: string };
+}
+
+/**
+ * Cancels the current sale: the owner's paid balance is refunded minus the
+ * deduction (posted to the ledger), the sale's payments stop counting
+ * towards the plot, the price and plan are cleared, and the plot is
+ * available again. Pending cheques of the sale can no longer be confirmed.
+ */
+export async function cancelSale(propertyId: string, input: CancelInput, userId: string) {
+    await prisma.$transaction(async (tx) => {
+        const property = await lockProperty(tx, propertyId);
+        const current = property.ownerships[0];
+        if (!current) throw unprocessable('This plot has no owner, so there is nothing to cancel');
+        if (input.cancelDate < current.registeredAt) throw unprocessable('Cancellation date is before the owner registered');
+
+        const paid = Decimal.max(await paidBalance(tx, propertyId, current.personId), 0);
+        const deduction = new Decimal(input.deduction);
+        if (deduction.gt(paid)) throw unprocessable(`The deduction cannot be more than the amount paid (${paid.toFixed(2)})`);
+        const refund = paid.minus(deduction);
+        if (refund.gt(0) && !input.refund) throw unprocessable('Choose how the refund is paid');
+
+        const financials = await tx.propertyFinancials.findUnique({ where: { propertyId } });
+        const cancellation = await tx.propertyCancellation.create({
+            data: {
+                propertyId,
+                personId: current.personId,
+                cancelledAt: input.cancelDate,
+                reason: input.reason,
+                totalAmount: financials?.totalAmount ?? null,
+                paidAmount: paid,
+                deduction,
+                refundAmount: refund,
+                refundMethod: refund.gt(0) ? input.refund!.method : null,
+                refundReference: refund.gt(0) ? (input.refund!.reference || null) : null,
+                createdById: userId,
+            },
+        });
+
+        // Every payment of this sale (including earlier owners' before a transfer) stops counting.
+        await tx.payment.updateMany({ where: { propertyId, cancellationId: null }, data: { cancellationId: cancellation.id } });
+
+        if (paid.gt(0)) {
+            const entry = await postJournalEntry(tx, {
+                ...cancellationEntry({
+                    cancellationId: cancellation.id,
+                    date: input.cancelDate,
+                    paidAmount: paid.toFixed(2),
+                    refundAmount: refund.toFixed(2),
+                    deduction: deduction.toFixed(2),
+                    refundMethod: cancellation.refundMethod,
+                    refundReference: cancellation.refundReference,
+                    propertyId,
+                    projectId: property.projectId,
+                    personId: current.personId,
+                    plotLabel: plotLabel(property),
+                }),
+                createdBy: userId,
+            });
+            await tx.propertyCancellation.update({ where: { id: cancellation.id }, data: { journalEntryId: entry.id } });
+        }
+
+        await tx.propertyOwnership.update({ where: { id: current.id }, data: { endedAt: input.cancelDate } });
+        await tx.propertyNominee.deleteMany({ where: { propertyId } });
+        await tx.installmentPlan.deleteMany({ where: { propertyId } });
+        await tx.propertyFinancials.deleteMany({ where: { propertyId } });
+        await tx.property.update({ where: { id: propertyId }, data: { status: 'available' } });
     });
     return getPropertyDetail(propertyId, { includeInternal: true });
 }

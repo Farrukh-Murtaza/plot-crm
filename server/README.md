@@ -123,6 +123,11 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | PUT | `/api/properties/:id/sale/terms` | sales:write | Change price / plan |
 | PUT/DELETE | `/api/properties/:id/nominee` | sales:write | |
 | POST | `/api/properties/:id/transfer` | sales:write | Resale to a new owner, optional transfer fee |
+| GET | `/api/properties/:id/cancellation/preview` | sales:write | Owner, paid balance and pending payments before cancelling |
+| POST | `/api/properties/:id/cancellation` | sales:write | `{ cancelDate, reason, deduction, refund?: { method, reference } }`: refund = paid − deduction |
+| POST | `/api/properties/:id/documents?name=&type=` | properties:write | Body is the file (PDF/JPG/PNG/WebP, max 10 MB) |
+| GET | `/api/documents/:id/file[?download=1]` | properties:read | The file |
+| DELETE | `/api/documents/:id` | properties:write | |
 | GET/POST | `/api/properties/:id/payments` | payments:read / write | Paid payments are posted to the ledger |
 | POST | `/api/payments/:id/confirm` | payments:write | Pending (e.g. cheque) → paid |
 | GET | `/api/payments/:id/receipt` | payments:read | Receipt data |
@@ -172,4 +177,6 @@ Pricing works the same way as the web form, but **the server always computes it*
 4. **Nothing can be posted into a `CLOSED` fiscal period.**
 5. **Plot money is credited to 2110 Customer Advances** until revenue is recognised (confirm with your accountant).
    On transfer, the seller's advance balance for the plot moves to the buyer.
+   On cancellation, it is cleared: Dr 2110, Cr cash/bank for the refund, Cr 4900 Other Income for the deduction.
+   The sale's payments keep their records but get a `cancellationId` and stop counting towards the plot.
 6. **Use `.gt(0)` / `.lt(0)` on Decimals, never `isPositive()`.** decimal.js treats 0 as positive.

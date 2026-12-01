@@ -16,6 +16,7 @@ import { portalRouter } from './modules/portal/portal.routes.js';
 import { accountsRouter } from './modules/accounts/accounts.routes.js';
 import { journalRouter } from './modules/journal/journal.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
+import { documentsRouter, propertyDocumentsRouter } from './modules/documents/documents.routes.js';
 
 export function createApp() {
     const app = express();
@@ -35,9 +36,11 @@ export function createApp() {
     app.use('/api/users', usersRouter);
     app.use('/api/customers', customersRouter);
     app.use('/api/properties/:propertyId/payments', propertyPaymentsRouter);
+    app.use('/api/properties/:propertyId/documents', propertyDocumentsRouter);
     app.use('/api/properties/:propertyId', salesRouter);
     app.use('/api/properties', propertiesRouter);
     app.use('/api/payments', paymentsRouter);
+    app.use('/api/documents', documentsRouter);
     app.use('/api/accounts', authenticate, accountsRouter);
     app.use('/api/journal-entries', authenticate, journalRouter);
     app.use('/api/reports', authenticate, requirePermission('reports:read'), reportsRouter);

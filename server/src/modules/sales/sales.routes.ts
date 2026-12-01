@@ -4,7 +4,7 @@ import { dateSchema, moneySchema } from '../../lib/money.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { NomineeBody, PersonRef } from '../customers/person.schema.js';
 import { PAYMENT_METHODS } from '../payments/payments.routes.js';
-import { bookProperty, setNominee, transferProperty, updateSaleTerms } from './sales.service.js';
+import { bookProperty, cancelSale, cancellationPreview, setNominee, transferProperty, updateSaleTerms } from './sales.service.js';
 
 const percent = moneySchema.refine((v) => Number(v) <= 100, 'Must be 0–100 (%)');
 
@@ -43,6 +43,13 @@ const TransferBody = z.object({
     notes: z.string().trim().max(1000).optional(),
 });
 
+const CancelBody = z.object({
+    cancelDate: dateSchema,
+    reason: z.string().trim().min(3, 'Enter the reason for cancelling').max(1000),
+    deduction: moneySchema.default('0'),
+    refund: z.object({ method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(100).optional() }).optional(),
+});
+
 /** Mounted at /api/properties/:propertyId (sale-related actions). */
 export const salesRouter = Router({ mergeParams: true });
 // Guards go on each route, not router.use(): this router is mounted at /api/properties/:id,
@@ -69,4 +76,12 @@ salesRouter.delete('/nominee', ...guard, async (req, res) => {
 
 salesRouter.post('/transfer', ...guard, async (req, res) => {
     res.status(201).json(await transferProperty(pid(req.params), TransferBody.parse(req.body), currentUser(req).id));
+});
+
+salesRouter.get('/cancellation/preview', ...guard, async (req, res) => {
+    res.json(await cancellationPreview(pid(req.params)));
+});
+
+salesRouter.post('/cancellation', ...guard, async (req, res) => {
+    res.status(201).json(await cancelSale(pid(req.params), CancelBody.parse(req.body), currentUser(req).id));
 });

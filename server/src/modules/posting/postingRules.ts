@@ -107,3 +107,51 @@ export function paymentReceivedEntry(payment: {
         ],
     };
 }
+
+/** Where refund money is paid from. A refund cheque is drawn on the bank. */
+const REFUND_ACCOUNT_BY_METHOD: Record<PaymentMethod, string> = {
+    cash: SYSTEM_ACCOUNTS.CASH,
+    bank_transfer: SYSTEM_ACCOUNTS.BANK,
+    online: SYSTEM_ACCOUNTS.BANK,
+    cheque: SYSTEM_ACCOUNTS.BANK,
+};
+
+/**
+ * Cancelling a sale clears the owner's paid balance (Customer Advances):
+ * the refund goes out of cash / bank, and the deduction the society keeps is
+ * income. Deductions post to Other Income; give them their own revenue
+ * account if your accountant wants them shown separately.
+ */
+export function cancellationEntry(c: {
+    cancellationId: string;
+    date: Date;
+    paidAmount: string;
+    refundAmount: string;
+    deduction: string;
+    refundMethod: PaymentMethod | null;
+    refundReference: string | null;
+    propertyId: string;
+    projectId: string | null;
+    personId: string;
+    plotLabel: string;
+}): JournalEntryInput {
+    const dims = { propertyId: c.propertyId, personId: c.personId, projectId: c.projectId };
+    const lines: JournalEntryInput['lines'] = [
+        { accountCode: SYSTEM_ACCOUNTS.CUSTOMER_ADVANCES, debit: c.paidAmount, memo: 'Paid balance cleared', ...dims },
+    ];
+    if (Number(c.refundAmount) > 0) {
+        if (!c.refundMethod) throw new Error('cancellationEntry: refund without a method');
+        lines.push({ accountCode: REFUND_ACCOUNT_BY_METHOD[c.refundMethod], credit: c.refundAmount, memo: 'Refund to customer', ...dims });
+    }
+    if (Number(c.deduction) > 0) {
+        lines.push({ accountCode: SYSTEM_ACCOUNTS.OTHER_INCOME, credit: c.deduction, memo: 'Cancellation deduction', ...dims });
+    }
+    return {
+        date: c.date,
+        description: `Cancellation of plot ${c.plotLabel}`,
+        reference: c.refundReference,
+        sourceType: 'CANCELLATION',
+        sourceId: c.cancellationId,
+        lines,
+    };
+}

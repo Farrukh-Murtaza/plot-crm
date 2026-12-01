@@ -6,7 +6,10 @@ import { dateSchema, moneySchema } from '../../lib/money.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { getJournalEntry, listJournalEntries, postJournalEntry, reverseJournalEntry } from './journal.service.js';
 
-const JOURNAL_SOURCES = ['MANUAL', 'OPENING', 'PAYMENT', 'BILLING', 'TRANSFER', 'DEVELOPMENT', 'REVERSAL'] as const;
+import { JournalSource } from '../../generated/prisma/enums.js';
+
+/** Taken from the schema, so a new entry type is filterable without editing this list. */
+const JOURNAL_SOURCES = Object.values(JournalSource);
 
 const ListQuery = z.object({
     from: dateSchema.optional(),

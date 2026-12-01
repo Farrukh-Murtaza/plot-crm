@@ -27,12 +27,14 @@ async function assertOwns(personId: string, propertyId: string) {
 }
 
 /** Fields a customer may see on a payment. */
-const publicPayment = <T extends { id: string; date: Date; description: string; receiptNo: string; amount: unknown; type: string; status: string; method: string; personId: string | null }>(
+const publicPayment = <T extends { id: string; date: Date; description: string; receiptNo: string; amount: unknown; type: string; status: string; method: string; personId: string | null; cancellationId: string | null }>(
     p: T,
     me: string,
 ) => ({
     id: p.id, date: p.date, description: p.description, receiptNo: p.receiptNo, amount: p.amount,
     type: p.type, status: p.status, method: p.method,
+    /** The sale this payment belonged to was cancelled (refund handled separately). */
+    cancelled: !!p.cancellationId,
     /** Receipts can be opened only for payments this customer made (not a previous owner's). */
     canViewReceipt: p.personId === me && p.status === 'paid',
 });
