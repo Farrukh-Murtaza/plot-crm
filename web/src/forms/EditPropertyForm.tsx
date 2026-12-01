@@ -3,12 +3,21 @@ import { Save, CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { TextField } from '../components/ui/TextField';
 import { Select } from '../components/ui/Select';
-import { Textarea } from '../components/ui/Textarea';
-import { PhoneTextField } from '../components/ui/PhoneTextField';
-import { CNICTextField } from '../components/ui/CNICTextField';
-import { TITLES, RELATIONS, OCCUPATIONS } from '../constants/contact';
 import { addMonthsISO, FREQUENCY_MONTHS, type InstallmentFrequency } from '../utils/installments';
-import type { PropertyDetail, OwnerDetail } from '../types';
+import { formatCurrency } from '../utils/helper';
+import { emptyNominee, emptyPerson, nomineeToPerson } from '../utils/person';
+import { getSettings } from '../data/settings';
+import type {
+    InstallmentPlan,
+    NomineeDraft,
+    Payment,
+    Person,
+    Property,
+    PropertyDetail,
+    PropertyFinancialData,
+} from '../types/types';
+import { PersonFields } from './PersonFields';
+import { NomineeFields } from './NomineeFields';
 
 const FREQUENCY_OPTIONS = [
     { value: 'monthly', label: 'Monthly' },
@@ -17,20 +26,21 @@ const FREQUENCY_OPTIONS = [
     { value: 'yearly', label: 'Yearly' },
 ] as const;
 
-const toOption = (v: string) => ({ value: v, label: v });
-
-const emptyOwner: OwnerDetail = {
-    title: 'Mr.',
-    name: '',
-    relation: 'S/O',
-    relationName: '',
-    cnic: '',
-    phone: '',
-    whatsapp: '',
-    email: '',
-    occupation: 'Business Owner',
-    address: '',
-    nominee: null,
+/**
+ * Flat, form-friendly view of a PropertyDetail. The storage model keeps these
+ * values on Ownership / Nominee / FinancialData / InstallmentPlan; this form
+ * edits them together and splits them again on submit.
+ */
+type PropertyFormState = Property & {
+    ratePerMarla: number;
+    downPayment: number;
+    parkFaceCharges: number;
+    cornerCharges: number;
+    installmentType: InstallmentFrequency;
+    planYears: number;
+    planStartDate: string;
+    owner: Person;
+    nominee: NomineeDraft | null;
 };
 
 interface EditPropertyFormProps {
@@ -93,18 +103,30 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     const isFirstStep = step === 0;
     const isLastStep = step === steps.length - 1;
 
-    const [formData, setFormData] = useState<PropertyDetail & { owner: OwnerDetail }>(() => ({
-        ...initialData,
-        isParkFace: Boolean(initialData.isParkFace),
-        parkFaceCharges: Number(initialData.parkFaceCharges) || 0,
-        isCorner: Boolean(initialData.isCorner),
-        cornerCharges: Number(initialData.cornerCharges) || 0,
-        owner: initialData.owner ?? emptyOwner,
-        downPayment: Number(initialData.downPayment) || 0,
-        installmentPlan: initialData.installmentPlan ?? 'monthly',
-        planYears: Number(initialData.installmentPlan.planYears) || 1,
-        planStartDate: initialData.installmentPlan.planStartDate || new Date().toISOString().slice(0, 10),
-    }));
+    const [formData, setFormData] = useState<PropertyFormState>(() => {
+        const settings = getSettings();
+        const finance = initialData.financialData;
+        const plan = initialData.installmentPlan;
+
+        return {
+            ...initialData,
+            ratePerMarla: finance?.ratePerMarla || settings.defaultRatePerMarla,
+            downPayment: Number(finance?.downPayment) || 0,
+            parkFaceCharges: Number(finance?.parkFaceCharges) || (initialData.isParkFace ? settings.defaultParkFacePremium : 0),
+            cornerCharges: Number(finance?.cornerCharges) || (initialData.isCorner ? settings.defaultCornerPremium : 0),
+            installmentType: plan?.installmentType ?? settings.defaultInstallmentType,
+            planYears: Number(plan?.planYears) || settings.defaultPlanYears,
+            planStartDate: plan?.planStartDate || new Date().toISOString().slice(0, 10),
+            owner: initialData.owner ?? emptyPerson(),
+            nominee: initialData.nomineePerson && initialData.nominee
+                ? {
+                    person: initialData.nomineePerson,
+                    relation: initialData.nominee.nomineeRelation,
+                    relationName: initialData.nominee.nomineeRelationName,
+                }
+                : null,
+        };
+    });
 
     const [error, setError] = useState<string | null>(null);
 
@@ -121,55 +143,12 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
 
     const handleFrequencyChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         const value = e.target.value as InstallmentFrequency;
-        setFormData(prev => ({
-            ...prev,
-            installmentPlan: { ...prev.installmentPlan, installmentType: value },
-        }));
+        setFormData(prev => ({ ...prev, installmentType: value }));
     };
 
-
-    // ---------- Owner field handlers ----------
-    const handleOwnerChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        const { name, value } = e.target;
-        const field = name as keyof OwnerDetail;
-
-        setFormData(prev => ({
-            ...prev,
-            owner: {
-                ...prev.owner,
-                [field]: value as OwnerDetail[typeof field],
-            },
-        }));
-    };
-
-    const handleOwnerAddressChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-        setFormData(prev => ({ ...prev, owner: { ...prev.owner, address: e.target.value } }));
-    };
-
-    const handleWhatsappSameAsPhone = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const same = e.target.checked;
-        setFormData(prev => ({
-            ...prev,
-            owner: { ...prev.owner, whatsapp: same ? prev.owner.phone : '' },
-        }));
-    };
-
-    // ---------- Nominee field handler ----------
-    const handleNomineeChange = <K extends keyof NonNullable<OwnerDetail['nominee']>>(
-        field: K,
-        value: string,
-    ) => {
-        setFormData((prev) => ({
-            ...prev,
-            owner: {
-                ...prev.owner,
-                nominee: {
-                    ...(prev.owner.nominee ?? { name: '', title: 'Mr.', relation: 'S/O', cnic: '', phone: '', address: '', relationName: '' }),
-                    [field]: value as NonNullable<OwnerDetail['nominee']>[K],
-                },
-            },
-        }));
-    };
+    // ---------- Buyer / nominee handlers ----------
+    const handleOwnerChange = (patch: Partial<Person>) =>
+        setFormData(prev => ({ ...prev, owner: { ...prev.owner, ...patch } }));
 
     // ---------- Pricing calculation ----------
     const newMarlaRate = useMemo(() => {
@@ -182,7 +161,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     const totalAmount = useMemo(() => (Number(formData.size) || 0) * newMarlaRate, [newMarlaRate, formData.size]);
 
     // ---------- Installment plan calculation ----------
-    const frequencyMonths = FREQUENCY_MONTHS[formData.installmentPlan.installmentType];
+    const frequencyMonths = FREQUENCY_MONTHS[formData.installmentType];
 
     const remainingAmount = useMemo(
         () => Math.max(totalAmount - (Number(formData.downPayment) || 0), 0),
@@ -190,8 +169,8 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     );
 
     const totalInstallments = useMemo(
-        () => Math.max(Math.round((Number(formData.installmentPlan.planYears) || 0) * (12 / frequencyMonths)), 0),
-        [formData.installmentPlan.planYears, frequencyMonths]
+        () => Math.max(Math.round((Number(formData.planYears) || 0) * (12 / frequencyMonths)), 0),
+        [formData.planYears, frequencyMonths]
     );
 
     const installmentAmount = totalInstallments > 0 ? remainingAmount / totalInstallments : 0;
@@ -207,7 +186,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         const amount = isLast
             ? Math.round(remainingAmount - installmentAmount * (totalInstallments - 1))
             : Math.round(installmentAmount);
-        const date = addMonthsISO(formData.installmentPlan.planStartDate, frequencyMonths * nextIndex);
+        const date = addMonthsISO(formData.planStartDate, frequencyMonths * nextIndex);
         if (!date) return undefined;
         return { date, amount };
     },
@@ -216,7 +195,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             totalInstallments,
             remainingAmount,
             installmentAmount,
-            formData.installmentPlan.planStartDate,
+            formData.planStartDate,
             frequencyMonths
         ]);
 
@@ -230,7 +209,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             }
         }
         if (currentStepLabel === 'Installment Plan') {
-            if (!formData.installmentPlan.planStartDate) return 'Plan start date is required.';
+            if (!formData.planStartDate) return 'Plan start date is required.';
         }
         return null;
     };
@@ -262,49 +241,88 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
         }
         setError(null);
 
-        const bookingPayment = isBooking && formData.downPayment > 0
+        const today = new Date().toISOString().slice(0, 10);
+
+        // People: a new buyer / nominee gets an id here so ownership can point at it.
+        const owner: Person | undefined = isBooking
+            ? { ...formData.owner, id: formData.owner.id ?? crypto.randomUUID() }
+            : initialData.owner;
+
+        const nomineeDraft = isBooking ? formData.nominee : null;
+        const nomineePerson: Person | undefined = nomineeDraft?.person.name.trim()
+            ? { ...nomineeToPerson(nomineeDraft), id: nomineeDraft.person.id ?? crypto.randomUUID() }
+            : isBooking ? undefined : initialData.nomineePerson;
+
+        const totalPaid = isBooking ? formData.downPayment : (initialData.financialData?.totalPaid ?? 0);
+
+        const financialData: PropertyFinancialData = {
+            ...initialData.financialData,
+            propertyId: initialData.id,
+            ratePerMarla: formData.ratePerMarla,
+            totalAmount,
+            downPayment: formData.downPayment,
+            parkFaceCharges: formData.parkFaceCharges,
+            cornerCharges: formData.cornerCharges,
+            bookingDate: isBooking ? today : initialData.financialData?.bookingDate,
+            totalPaid,
+            pendingAmount: Math.max(totalAmount - totalPaid, 0),
+        };
+
+        const installmentPlan: InstallmentPlan = {
+            id: initialData.installmentPlan?.id ?? crypto.randomUUID(),
+            propertyId: initialData.id,
+            installmentType: formData.installmentType,
+            planYears: formData.planYears,
+            planStartDate: formData.planStartDate,
+            totalInstallments,
+            paidInstallments,
+            pendingInstallments,
+            installmentAmount,
+            nextDueDate: nextDue?.date,
+            nextDueAmount: nextDue?.amount,
+        };
+
+        const bookingPayment: Payment[] = isBooking && formData.downPayment > 0
             ? [{
                 id: crypto.randomUUID(),
-                date: new Date().toISOString().slice(0, 10),
+                propertyId: initialData.id,
+                date: today,
                 description: 'Booking / Down Payment',
                 receiptNo: '',
                 amount: formData.downPayment,
-                type: 'booking' as const,
-                status: 'paid' as const,
-                method: 'cash' as const,
+                type: 'booking',
+                status: 'paid',
+                method: 'cash',
                 notes: '',
             }]
             : [];
 
         onSave({
-            ...formData,
-            totalAmount,
-            status: isBooking ? 'reserved' : formData.status,
-            bookingDate: isBooking ? new Date().toISOString().slice(0, 10) : formData.bookingDate,
-            totalPaid: isBooking ? formData.downPayment : formData.totalPaid,
-            pendingAmount: Math.max(totalAmount - (isBooking ? formData.downPayment : formData.totalPaid), 0),
-            payments: isBooking ? [...formData.payments, ...bookingPayment] : formData.payments,
-            installmentPlan: {
-                installmentType: formData.installmentPlan.installmentType,
-                planYears: formData.installmentPlan.planYears,
-                planStartDate: formData.installmentPlan.planStartDate,
-                totalInstallments,
-                paidInstallments,
-                pendingInstallments,
-                installmentAmount,
-                nextDueDate: nextDue?.date,
-                nextDueAmount: nextDue?.amount,
-            },
+            ...initialData,
+            status: isBooking ? 'reserved' : initialData.status,
+            owner,
+            ownership: isBooking && owner
+                ? { id: crypto.randomUUID(), propertyId: initialData.id, personId: owner.id!, registeredAt: today }
+                : initialData.ownership,
+            nomineePerson,
+            nominee: isBooking
+                ? nomineeDraft && nomineePerson
+                    ? {
+                        id: crypto.randomUUID(),
+                        propertyId: initialData.id,
+                        ownerPersonId: owner!.id!,
+                        nomineePersonId: nomineePerson.id!,
+                        nomineeRelation: nomineeDraft.relation,
+                        nomineeRelationName: nomineeDraft.relationName,
+                        createdAt: today,
+                    }
+                    : undefined
+                : initialData.nominee,
+            payments: [...initialData.payments, ...bookingPayment],
+            financialData,
+            installmentPlan,
         });
     };
-
-    const formatCurrency = (amount: number) =>
-        new Intl.NumberFormat('en-PK', {
-            style: 'currency',
-            currency: 'PKR',
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
-        }).format(amount);
 
     const cornerPct = formData.isCorner ? Number(formData.cornerCharges) || 0 : 0;
     const parkPct = formData.isParkFace ? Number(formData.parkFaceCharges) || 0 : 0;
@@ -325,146 +343,31 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
 
             {/* ---------------- Step: Buyer Details (booking only) ---------------- */}
             {currentStepLabel === 'Buyer Details' && (
-                <div>
-                    <h3 className="text-sm font-semibold text-foreground dark:text-white mb-4">Buyer Details</h3>
-                    <div className="grid grid-cols-2 gap-3">
-                        <Select
-                            label="Title"
-                            name="title"
-                            value={formData.owner.title}
-                            onChange={handleOwnerChange}
-                            options={TITLES.map(toOption)}
-                        />
-                        <TextField
-                            label="Full Name"
-                            name="name"
-                            type="text"
-                            value={formData.owner.name}
-                            onChange={handleOwnerChange}
-                            required
-                        />
-                        <Select
-                            label="Relation"
-                            name="relation"
-                            value={formData.owner.relation}
-                            onChange={handleOwnerChange}
-                            options={RELATIONS.map(toOption)}
-                        />
-                        <TextField
-                            label="Relative's Name"
-                            name="relationName"
-                            type="text"
-                            value={formData.owner.relationName ?? ''}
-                            onChange={handleOwnerChange}
-                        />
-                        <Select
-                            label="Occupation"
-                            name="occupation"
-                            value={formData.owner.occupation}
-                            onChange={handleOwnerChange}
-                            options={OCCUPATIONS.map(toOption)}
-                        />
-                        <CNICTextField
-                            name="cnic"
-                            label="CNIC"
-                            value={formData.owner.cnic}
-                            onChange={handleOwnerChange}
-                        />
-                        <PhoneTextField
-                            name="phone"
-                            label="Phone"
-                            value={formData.owner.phone}
-                            onChange={handleOwnerChange}
-                        />
-                        <TextField
-                            label="Email"
-                            name="email"
-                            type="email"
-                            value={formData.owner.email}
-                            onChange={handleOwnerChange}
-                        />
-                    </div>
+                <div className="space-y-6">
+                    <PersonFields value={formData.owner} onChange={handleOwnerChange} />
 
-                    {/* WhatsApp with "same as phone" */}
-                    <div className="mt-3">
-                        <div className="flex items-center gap-2 mb-2">
-                            <TextField
-                                type="checkbox"
-                                id="whatsappSameAsPhone"
-                                checked={formData.owner.whatsapp === formData.owner.phone && formData.owner.phone !== ''}
-                                onChange={handleWhatsappSameAsPhone}
-                                className="w-4 h-4 text-primary border-border rounded"
-                            />
-                            <label htmlFor="whatsappSameAsPhone" className="text-sm text-foreground dark:text-white">
-                                WhatsApp same as phone
-                            </label>
+                    <div>
+                        <div className="flex items-center justify-between mb-3">
+                            <h4 className="text-sm font-semibold text-foreground">Nominee Details</h4>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() =>
+                                    setFormData(prev => ({
+                                        ...prev,
+                                        nominee: prev.nominee ? null : emptyNominee(prev.owner.name),
+                                    }))
+                                }
+                            >
+                                {formData.nominee ? 'Remove Nominee' : 'Add Nominee'}
+                            </Button>
                         </div>
-                        {formData.owner.whatsapp !== formData.owner.phone && (
-                            <PhoneTextField
-                                name="whatsapp"
-                                label="WhatsApp"
-                                value={formData.owner.whatsapp}
-                                onChange={handleOwnerChange}
+                        {formData.nominee && (
+                            <NomineeFields
+                                value={formData.nominee}
+                                onChange={(nominee) => setFormData(prev => ({ ...prev, nominee }))}
                             />
                         )}
-                    </div>
-
-                    {/* Address */}
-                    <div className="mt-3">
-                        <Textarea
-                            label="Address"
-                            name="address"
-                            value={formData.owner.address}
-                            onChange={handleOwnerAddressChange}
-                            rows={2}
-                        />
-                    </div>
-
-                    {/* Nominee */}
-                    <div className="mt-6">
-                        <h4 className="text-sm font-semibold text-foreground dark:text-white mb-3">Nominee Details</h4>
-                        <div className="grid grid-cols-2 gap-3">
-                            <Select
-                                label="Title"
-                                name="title"
-                                value={formData.owner.nominee?.title ?? 'Mr.'}
-                                onChange={(e) => handleNomineeChange('title', e.target.value)}
-                                options={TITLES.map(toOption)}
-                            />
-                            <TextField
-                                label="Nominee Name"
-                                name="nomineeName"
-                                type="text"
-                                value={formData.owner.nominee?.name ?? ''}
-                                onChange={(e) => handleNomineeChange('name', e.target.value)}
-                            />
-                            <Select
-                                label="Relation"
-                                name="relation"
-                                value={formData.owner.nominee?.relation ?? 'S/O'}
-                                onChange={(e) => handleNomineeChange('relation', e.target.value)}
-                                options={RELATIONS.map(toOption)}
-                            />
-                            <CNICTextField
-                                name="nomineeCnic"
-                                label="Nominee CNIC"
-                                value={formData.owner.nominee?.cnic ?? ''}
-                                onChange={(e) => handleNomineeChange('cnic', e.target.value)}
-                            />
-                            <PhoneTextField
-                                name="nomineePhone"
-                                label="Nominee Phone"
-                                value={formData.owner.nominee?.phone ?? ''}
-                                onChange={(e) => handleNomineeChange('phone', e.target.value)}
-                            />
-                            <TextField
-                                label="Nominee Email"
-                                name="nomineeEmail"
-                                type="email"
-                                value={formData.owner.nominee?.email ?? ''}
-                                onChange={(e) => handleNomineeChange('email', e.target.value)}
-                            />
-                        </div>
                     </div>
                 </div>
             )}
@@ -582,7 +485,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                         <Select
                             label="Installment Frequency"
                             name="installmentFrequency"
-                            value={formData.installmentPlan.installmentType}
+                            value={formData.installmentType}
                             onChange={handleFrequencyChange}
                             options={FREQUENCY_OPTIONS}
                             placeholder=""
@@ -590,7 +493,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                         <TextField
                             label="Plan Duration (Years)"
                             name="planYears"
-                            value={formData.installmentPlan.planYears.toString()}
+                            value={formData.planYears.toString()}
                             onChange={handleTextChange}
                             type="number"
                             placeholder="1"
@@ -598,7 +501,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                         <TextField
                             label="Plan Start Date"
                             name="planStartDate"
-                            value={formData.installmentPlan.planStartDate}
+                            value={formData.planStartDate}
                             onChange={handleTextChange}
                             type="date"
                             required
@@ -642,12 +545,12 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                 </Button>
 
                 {isLastStep ? (
-                    <Button type="submit" loading={isLoading} className="flex-1">
+                    <Button key="submit" type="submit" loading={isLoading} className="flex-1">
                         {isBooking ? <CheckCircle size={18} className="mr-2" /> : <Save size={18} className="mr-2" />}
                         {isBooking ? 'Confirm Booking' : 'Save Changes'}
                     </Button>
                 ) : (
-                    <Button type="button" onClick={handleNext} className="flex-1">
+                    <Button key="next" type="button" onClick={handleNext} className="flex-1">
                         Next
                         <ChevronRight size={18} className="ml-1" />
                     </Button>

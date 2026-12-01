@@ -1,10 +1,14 @@
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../../../context/useTheme';
-import { mockPlotDetail } from '../../../data';
-import type { Document, Note, OwnerDetail, Payment, PropertyDetail as PropertyDetailData } from '../../../types';
+import {
+    useProperty
+} from '../../../data/store';
+import type { Document, NewPayment, OwnerEditData, PropertyDetail as PropertyDetailData } from '../../../types/types';
 import type { PaymentFilter } from '../../../constants/payment';
+import { nomineeToPerson } from '../../../utils/person';
+import { Button } from '../../../components/ui';
 
 import { PropertyHeader } from './PropertyHeader';
 import { PropertyOverview } from './PropertyOverview';
@@ -19,13 +23,12 @@ type ModalKey = 'editPlot' | 'editOwner' | 'addPayment' | 'addNote';
 
 export const PropertyDetailPage = () => {
     const navigate = useNavigate();
+    const { id } = useParams<{ id: string }>();
     const { theme, toggleTheme } = useTheme();
     const user = JSON.parse(localStorage.getItem('user') || '{}');
 
-    // In a real app this comes from the API via the `:id` route param.
-    // Kept as local state (rather than a static import) so edits made
-    // through the modals below actually stick for the session.
-    const [property, setProperty] = useState<PropertyDetailData>(mockPlotDetail);
+    // Read from the shared store so edits stick and show up on other pages.
+    const property = useProperty(id);
 
     const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
@@ -39,64 +42,97 @@ export const PropertyDetailPage = () => {
         navigate('/');
     };
 
+    if (!property) {
+        return (
+            <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+                <p className="text-lg text-foreground">Property not found.</p>
+                <Button onClick={() => navigate('/properties')}>Back to Properties</Button>
+            </div>
+        );
+    }
+
     // ---------- Save handlers ----------
     // setTimeout simulates a network round-trip until a real API exists.
 
-    const handleSaveEditPlot = (data: PropertyDetailData) => {
+    const commit = (update: (prev: PropertyDetailData) => PropertyDetailData) => {
         setIsLoading(true);
         setTimeout(() => {
-            setProperty(data);
+            saveProperty(update(property));
             setIsLoading(false);
             closeModal();
         }, 500);
     };
 
-    const handleSaveEditOwner = (data: OwnerDetail) => {
-        setIsLoading(true);
-        setTimeout(() => {
-            setProperty((prev) => ({ ...prev, owner: data }));
-            setIsLoading(false);
-            closeModal();
-        }, 500);
-    };
+    const handleSaveEditPlot = (data: PropertyDetailData) => commit(() => data);
 
-    const handleSaveAddPayment = (data: Payment) => {
-        setIsLoading(true);
-        setTimeout(() => {
-            const payment: Payment = {
-                ...data,
-                id: crypto.randomUUID(),
-                receiptNo: data.receiptNo || `R-${Date.now()}`,
+    const handleSaveEditOwner = ({ owner, registeredAt, nominee }: OwnerEditData) =>
+        commit((prev) => {
+            const ownerId = owner.id ?? crypto.randomUUID();
+            const nomineePerson = nominee?.person.name.trim()
+                ? { ...nomineeToPerson(nominee), id: nominee.person.id ?? crypto.randomUUID() }
+                : undefined;
+
+            return {
+                ...prev,
+                owner: { ...owner, id: ownerId },
+                ownership: {
+                    id: prev.ownership?.id ?? crypto.randomUUID(),
+                    propertyId: prev.id,
+                    personId: ownerId,
+                    registeredAt: registeredAt || prev.ownership?.registeredAt || new Date().toISOString().slice(0, 10),
+                },
+                nomineePerson,
+                nominee: nominee && nomineePerson
+                    ? {
+                        id: prev.nominee?.id ?? crypto.randomUUID(),
+                        propertyId: prev.id,
+                        ownerPersonId: ownerId,
+                        nomineePersonId: nomineePerson.id!,
+                        nomineeRelation: nominee.relation,
+                        nomineeRelationName: nominee.relationName,
+                        createdAt: prev.nominee?.createdAt ?? new Date().toISOString().slice(0, 10),
+                    }
+                    : undefined,
             };
-            setProperty((prev) => {
-                const totalPaid = data.status === 'paid' ? prev.totalPaid + data.amount : prev.totalPaid;
-                const pendingAmount = Math.max(prev.pendingAmount - (data.status === 'paid' ? data.amount : 0), 0);
-                return {
-                    ...prev,
-                    payments: [payment, ...prev.payments],
-                    totalPaid,
-                    pendingAmount,
-                };
-            });
-            setIsLoading(false);
-            closeModal();
-        }, 500);
-    };
+        });
 
-    const handleSaveAddNote = (content: string) => {
-        setIsLoading(true);
-        setTimeout(() => {
-            const note: Note = {
-                id: crypto.randomUUID(),
-                content,
-                createdAt: new Date().toLocaleString('en-PK'),
-                createdBy: user.email || 'Admin',
+    const handleSaveAddPayment = (data: NewPayment) =>
+        commit((prev) => {
+            const paidAmount = data.status === 'paid' ? data.amount : 0;
+            const finance = prev.financialData;
+            return {
+                ...prev,
+                payments: [
+                    {
+                        ...data,
+                        id: crypto.randomUUID(),
+                        propertyId: prev.id,
+                        receiptNo: data.receiptNo || `R-${Date.now()}`,
+                    },
+                    ...prev.payments,
+                ],
+                financialData: finance && {
+                    ...finance,
+                    totalPaid: (finance.totalPaid ?? 0) + paidAmount,
+                    pendingAmount: Math.max((finance.pendingAmount ?? 0) - paidAmount, 0),
+                },
             };
-            setProperty((prev) => ({ ...prev, notes: [note, ...prev.notes] }));
-            setIsLoading(false);
-            closeModal();
-        }, 500);
-    };
+        });
+
+    const handleSaveAddNote = (content: string) =>
+        commit((prev) => ({
+            ...prev,
+            notes: [
+                {
+                    id: crypto.randomUUID(),
+                    propertyId: prev.id,
+                    content,
+                    createdAt: new Date().toLocaleString('en-PK'),
+                    createdBy: user.email || 'Admin',
+                },
+                ...prev.notes,
+            ],
+        }));
 
     return (
         <div className="min-h-screen bg-background">
@@ -119,16 +155,19 @@ export const PropertyDetailPage = () => {
                             onEdit={() => setOpenModal('editPlot')}
                         />
 
-                        <OwnerInformation
-                            owner={property.owner}
-                            onEdit={() => setOpenModal('editOwner')}
-                        />
+                        {property.owner && (
+                            <OwnerInformation
+                                owner={property.owner}
+                                registeredAt={property.ownership?.registeredAt}
+                                onEdit={() => setOpenModal('editOwner')}
+                            />
+                        )}
 
                         <PaymentHistoryCard
                             payments={property.payments}
                             installmentPlan={property.installmentPlan}
-                            totalPaid={property.totalPaid}
-                            pendingAmount={property.pendingAmount}
+                            totalPaid={property.financialData?.totalPaid ?? 0}
+                            pendingAmount={property.financialData?.pendingAmount ?? 0}
                             filter={paymentFilter}
                             onFilterChange={setPaymentFilter}
                             onAddPayment={() => setOpenModal('addPayment')}

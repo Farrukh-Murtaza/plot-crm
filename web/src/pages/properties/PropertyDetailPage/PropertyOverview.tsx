@@ -1,7 +1,7 @@
 import { Edit } from 'lucide-react';
 import { Card, Button } from '../../../components/ui';
 import { PropertyStatusBadge } from '../../../components/badges';
-import type { PropertyDetail } from '../../../types';
+import type { PropertyDetail } from '../../../types/types';
 import { formatCurrency } from '../../../utils/helper';
 
 interface PropertyOverviewProps {
@@ -10,6 +10,7 @@ interface PropertyOverviewProps {
 }
 
 export const PropertyOverview = ({ property, onEdit }: PropertyOverviewProps) => {
+    const finance = property.financialData;
     return (
         <Card className="p-6">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between">
@@ -28,9 +29,9 @@ export const PropertyOverview = ({ property, onEdit }: PropertyOverviewProps) =>
                         {property.isCorner && (
                             <span className="text-primary font-medium">Corner Property</span>
                         )}
-                        {(property.parkFaceCharges ?? 0) > 0 && (
+                        {(finance?.parkFaceCharges ?? 0) > 0 && (
                             <span className="text-primary">
-                                Park Face: {property.parkFaceCharges}%
+                                Park Face: {finance?.parkFaceCharges}%
                             </span>
                         )}
                     </div>
@@ -53,25 +54,25 @@ export const PropertyOverview = ({ property, onEdit }: PropertyOverviewProps) =>
                 <div>
                     <p className="text-xs text-muted-foreground">Total Price</p>
                     <p className="text-base sm:text-lg font-bold text-foreground truncate">
-                        {formatCurrency(property.totalAmount)}
+                        {formatCurrency(finance?.totalAmount ?? 0)}
                     </p>
                 </div>
                 <div>
                     <p className="text-xs text-muted-foreground">Rate per Marla</p>
                     <p className="text-base sm:text-lg font-bold text-foreground truncate">
-                        {formatCurrency(property.ratePerMarla)}
+                        {formatCurrency(finance?.ratePerMarla ?? 0)}
                     </p>
                 </div>
                 <div>
                     <p className="text-xs text-muted-foreground">Total Paid</p>
                     <p className="text-lg font-bold text-success">
-                        {formatCurrency(property.totalPaid)}
+                        {formatCurrency(finance?.totalPaid ?? 0)}
                     </p>
                 </div>
                 <div>
                     <p className="text-xs text-muted-foreground">Pending</p>
                     <p className="text-lg font-bold text-danger">
-                        {formatCurrency(property.pendingAmount)}
+                        {formatCurrency(finance?.pendingAmount ?? 0)}
                     </p>
                 </div>
             </div>

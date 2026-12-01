@@ -182,6 +182,7 @@ const Login: React.FC = () => {
                         onChange={handleChange}
                         placeholder="admin@example.com"
                         required
+                        autoComplete="email"
                         icon={Mail}
                     />
 
@@ -190,6 +191,7 @@ const Login: React.FC = () => {
                         id="password"
                         name="password"
                         label="Password"
+                        autoComplete="current-password"
                         value={formData.password}
                         onChange={handleChange}
                         placeholder="••••••••"

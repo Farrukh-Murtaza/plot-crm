@@ -6,12 +6,13 @@ import { ForgotPassword } from './pages/ForgotPassword';
 import { VerifyOTP } from './pages/VerifyOTP';
 import PropertiesMap from './pages/properties/PropertiesMap';
 import PropertiesDetail from './pages/properties/PropertiesDetail';
+import Customers from './pages/customers/Customers';
+import Reports from './pages/reports/Reports';
+import Settings from './pages/settings/Settings';
 
 
 interface PrivateRouteProps {
   children: React.ReactNode;
-  className?: string;
-  variant?: 'default' | 'elevated' | 'outlined';
 }
 
 
@@ -54,10 +55,37 @@ function App() {
         />
 
         <Route
-          path="/properties/:id?"
+          path="/properties/:id"
           element={
             <PrivateRoute>
               <PropertiesDetail />
+            </PrivateRoute>
+          }
+        />
+
+        <Route
+          path="/customers"
+          element={
+            <PrivateRoute>
+              <Customers />
+            </PrivateRoute>
+          }
+        />
+
+        <Route
+          path="/reports"
+          element={
+            <PrivateRoute>
+              <Reports />
+            </PrivateRoute>
+          }
+        />
+
+        <Route
+          path="/settings"
+          element={
+            <PrivateRoute>
+              <Settings />
             </PrivateRoute>
           }
         />

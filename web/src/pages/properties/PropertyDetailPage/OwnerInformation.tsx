@@ -1,14 +1,16 @@
 import { Briefcase, Calendar, Edit, FileText, Mail, MapPin, Phone, User } from 'lucide-react';
 import { Card, Button } from '../../../components/ui';
-import type { OwnerDetail } from '../../../types';
+
 import { formatDate } from '../../../utils/helper';
+import type { Person } from '../../../types/types';
 
 interface OwnerInformationProps {
-    owner: OwnerDetail;
+    owner: Person;
+    registeredAt?: string;
     onEdit: () => void;
 }
 
-export const OwnerInformation = ({ owner, onEdit }: OwnerInformationProps) => {
+export const OwnerInformation = ({ owner, registeredAt, onEdit }: OwnerInformationProps) => {
     return (
         <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
@@ -60,10 +62,12 @@ export const OwnerInformation = ({ owner, onEdit }: OwnerInformationProps) => {
                         <MapPin size={14} className="text-muted-foreground" />
                         <span className="text-sm">{owner.address}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-sm">
-                        <Calendar size={14} className="text-muted-foreground" />
-                        <span>Joined: {formatDate(owner.joinDate || '')}</span>
-                    </div>
+                    {registeredAt && (
+                        <div className="flex items-center gap-2 text-sm">
+                            <Calendar size={14} className="text-muted-foreground" />
+                            <span>Joined: {formatDate(registeredAt)}</span>
+                        </div>
+                    )}
                     {owner.occupation && (
                         <div className="flex items-center gap-2 text-sm">
                             <Briefcase size={14} className="text-muted-foreground" />

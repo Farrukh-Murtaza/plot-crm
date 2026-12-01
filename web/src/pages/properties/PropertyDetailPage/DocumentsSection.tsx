@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Eye, FileText } from 'lucide-react';
 import { Card } from '../../../components/ui';
-import type { Document } from '../../../types';
+import type { Document } from '../../../types/types';
 import { formatDate } from '../../../utils/helper';
 
 interface DocumentsSectionProps {

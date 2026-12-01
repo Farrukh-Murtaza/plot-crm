@@ -8,14 +8,14 @@ import {
     TrendingUp,
 } from 'lucide-react';
 import { PaymentStatusBadge } from '../../../../components/badges';
-import type { InstallmentPlan, Payment } from '../../../../types';
+import type { InstallmentPlan, Payment } from '../../../../types/types';
 import type { PaymentFilter } from '../../../../constants/payment';
 import { formatCurrency, formatDate } from '../../../../utils/helper';
 
 interface PaymentListProps {
     payments: Payment[];
     filter: PaymentFilter;
-    installmentPlan: InstallmentPlan;
+    installmentPlan?: InstallmentPlan;
     totalPaid: number;
     pendingAmount: number;
 }
@@ -58,7 +58,7 @@ export const PaymentList = ({
 
     const displayedPayments = showAll ? filteredPayments : filteredPayments.slice(0, PAGE_SIZE);
 
-    const { totalInstallments, paidInstallments, nextDueDate } = installmentPlan;
+    const { totalInstallments = 0, paidInstallments = 0, nextDueDate } = installmentPlan ?? ({} as Partial<InstallmentPlan>);
     const completionPercentage = totalInstallments > 0
         ? (paidInstallments / totalInstallments) * 100
         : 0;

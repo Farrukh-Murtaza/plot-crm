@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, FileText, Plus } from 'lucide-react';
 import { Card, Button } from '../../../components/ui';
-import type { Note } from '../../../types';
+import type { Note } from '../../../types/types';
 
 interface NotesSectionProps {
     notes: Note[];

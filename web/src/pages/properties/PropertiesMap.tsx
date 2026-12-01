@@ -19,8 +19,8 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { TextField } from '../../components/ui/TextField';
 import { Select } from '../../components/ui/Select';
-import { mockProperties } from '../../data';
-import type { PropertyDetail } from '../../types';
+import { saveProperty, useProperties } from '../../data/store';
+import type { PropertyDetail } from '../../types/types';
 import { EditPropertyForm } from '../../forms';
 import { STATUS_OPTIONS } from '../../constants/property';
 
@@ -28,7 +28,7 @@ const PropertiesMap: React.FC = () => {
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
 
-    const [properties, setProperties] = useState<PropertyDetail[]>(mockProperties);
+    const properties = useProperties();
 
     const [selectedProperty, setSelectedProperty] = useState<PropertyDetail | null>(null);
     const [searchTerm, setSearchTerm] = useState('');
@@ -140,7 +140,7 @@ const PropertiesMap: React.FC = () => {
 
     // Called by EditPropertyForm (mode="book") on submit — replaces the old dead handleBook.
     const handleBookingSave = (updated: PropertyDetail) => {
-        setProperties((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        saveProperty(updated);
         setBookingProperty(null);
         setSelectedProperty(null);
     };
@@ -312,7 +312,7 @@ const PropertiesMap: React.FC = () => {
                                         </div>
                                         <div className="flex items-center justify-between text-sm">
                                             <span className="text-muted-foreground">Price</span>
-                                            <span className="font-semibold text-primary">{formatCurrency(property.totalAmount)}</span>
+                                            <span className="font-semibold text-primary">{property.financialData ? formatCurrency(property.financialData.totalAmount) : '—'}</span>
                                         </div>
                                         {property.owner && (
                                             <div className="flex items-center justify-between text-sm">
@@ -368,7 +368,7 @@ const PropertiesMap: React.FC = () => {
                             </div>
                             <div className="p-3 bg-muted rounded-lg">
                                 <p className="text-xs text-muted-foreground">Price</p>
-                                <p className="font-semibold text-foreground">{formatCurrency(selectedProperty.totalAmount)}</p>
+                                <p className="font-semibold text-foreground">{selectedProperty.financialData ? formatCurrency(selectedProperty.financialData.totalAmount) : '—'}</p>
                             </div>
                         </div>
 
@@ -407,20 +407,20 @@ const PropertiesMap: React.FC = () => {
                                     <div className="p-3 bg-success/5 rounded-lg border border-success/10">
                                         <p className="text-xs text-muted-foreground">Total Paid</p>
                                         <p className="font-semibold text-success">
-                                            {formatCurrency(selectedProperty.totalPaid || 0)}
+                                            {formatCurrency(selectedProperty.financialData?.totalPaid ?? 0)}
                                         </p>
                                     </div>
                                     <div className="p-3 bg-danger/5 rounded-lg border border-danger/10">
                                         <p className="text-xs text-muted-foreground">Pending</p>
                                         <p className="font-semibold text-danger">
-                                            {formatCurrency(selectedProperty.pendingAmount || 0)}
+                                            {formatCurrency(selectedProperty.financialData?.pendingAmount ?? 0)}
                                         </p>
                                     </div>
                                 </div>
-                                {selectedProperty.bookingDate && (
+                                {selectedProperty.financialData?.bookingDate && (
                                     <p className="mt-2 text-xs text-muted-foreground">
                                         Booked on:{' '}
-                                        {new Date(selectedProperty.bookingDate).toLocaleDateString('en-PK', {
+                                        {new Date(selectedProperty.financialData.bookingDate).toLocaleDateString('en-PK', {
                                             day: '2-digit',
                                             month: 'long',
                                             year: 'numeric',

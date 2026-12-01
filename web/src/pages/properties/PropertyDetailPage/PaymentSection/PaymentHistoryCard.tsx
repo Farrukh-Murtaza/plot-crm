@@ -1,13 +1,13 @@
 import { DollarSign } from 'lucide-react';
 import { Card } from '../../../../components/ui';
-import type { InstallmentPlan, Payment } from '../../../../types';
+import type { InstallmentPlan, Payment } from '../../../../types/types';
 import type { PaymentFilter } from '../../../../constants/payment';
 import { PaymentFilters } from './PaymentFilters';
 import { PaymentList } from './PaymentList';
 
 interface PaymentHistoryCardProps {
     payments: Payment[];
-    installmentPlan: InstallmentPlan;
+    installmentPlan?: InstallmentPlan;
     totalPaid: number;
     pendingAmount: number;
     filter: PaymentFilter;

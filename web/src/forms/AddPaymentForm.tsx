@@ -1,18 +1,18 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import type { Payment } from '../types';
+import type { NewPayment } from '../types/types';
 import { Select, Textarea, TextField } from '../components/ui';
 import { PAYMENT_TYPES, PAYMENT_METHODS } from '../constants/payment';
 
 interface AddPaymentFormProps {
-    onSave: (data: Payment) => void;
+    onSave: (data: NewPayment) => void;
     onCancel: () => void;
     isLoading?: boolean;
 }
 
 
-const emptyForm: Payment = {
+const emptyForm: NewPayment = {
     date: new Date().toISOString().split('T')[0],
     description: '',
     amount: 0,
@@ -28,7 +28,7 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
     onCancel,
     isLoading = false,
 }) => {
-    const [formData, setFormData] = useState<Payment>(emptyForm);
+    const [formData, setFormData] = useState<NewPayment>(emptyForm);
     const [error, setError] = useState<string | null>(null);
 
     const handleChange = (
@@ -38,7 +38,7 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
 
         if (name === 'amount') {
             const n = parseFloat(value);
-            setFormData((prev: Payment) => ({ ...prev, amount: isNaN(n) ? 0 : n }));
+            setFormData((prev: NewPayment) => ({ ...prev, amount: isNaN(n) ? 0 : n }));
             return;
         }
 

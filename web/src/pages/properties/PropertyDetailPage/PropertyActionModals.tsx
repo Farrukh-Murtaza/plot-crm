@@ -1,7 +1,8 @@
 import { Modal } from '../../../components/ui';
 import { AddNoteForm, AddPaymentForm, EditOwnerForm, EditPropertyForm } from '../../../forms';
 import { ViewDocumentModal } from '../ViewDocument';
-import type { Document, OwnerDetail, Payment, PropertyDetail } from '../../../types';
+import type { Document, NewPayment, OwnerEditData, PropertyDetail } from '../../../types/types';
+import { emptyPerson } from '../../../utils/person';
 
 interface PropertyActionModalsProps {
     property: PropertyDetail;
@@ -13,11 +14,11 @@ interface PropertyActionModalsProps {
 
     editOwnerOpen: boolean;
     onCloseEditOwner: () => void;
-    onSaveEditOwner: (data: OwnerDetail) => void;
+    onSaveEditOwner: (data: OwnerEditData) => void;
 
     addPaymentOpen: boolean;
     onCloseAddPayment: () => void;
-    onSaveAddPayment: (data: Payment) => void;
+    onSaveAddPayment: (data: NewPayment) => void;
 
     addNoteOpen: boolean;
     onCloseAddNote: () => void;
@@ -68,7 +69,18 @@ export const PropertyActionModals = ({
                 maxWidth="4xl"
             >
                 <EditOwnerForm
-                    initialData={property.owner}
+                    key={editOwnerOpen ? 'open' : 'closed'}
+                    initialData={{
+                        owner: property.owner ?? emptyPerson(),
+                        registeredAt: property.ownership?.registeredAt,
+                        nominee: property.nominee && property.nomineePerson
+                            ? {
+                                person: property.nomineePerson,
+                                relation: property.nominee.nomineeRelation,
+                                relationName: property.nominee.nomineeRelationName,
+                            }
+                            : null,
+                    }}
                     onSave={onSaveEditOwner}
                     onCancel={onCloseEditOwner}
                     isLoading={isLoading}
