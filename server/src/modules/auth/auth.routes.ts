@@ -35,6 +35,20 @@ const authLimiter = rateLimit({
     message: { error: 'Too many attempts, please try again later' },
 });
 
+/**
+ * Login: only failed attempts count. Brute-forcing is still capped, but staff
+ * signing in all day from one office IP never lock each other out.
+ * (Password-reset routes keep counting every request, so codes can't be spammed.)
+ */
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: env.AUTH_RATE_LIMIT,
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.' },
+});
+
 const identifier = z.string().trim().min(3).max(254);
 
 const LoginBody = z.object({
@@ -58,7 +72,7 @@ const VerifyBody = z.object({
 
 export const authRouter = Router();
 
-authRouter.post('/login', authLimiter, async (req, res) => {
+authRouter.post('/login', loginLimiter, async (req, res) => {
     const body = LoginBody.parse(req.body);
     const session = await login(
         { identifier: (body.identifier ?? body.email)!, password: body.password, rememberMe: body.rememberMe },
