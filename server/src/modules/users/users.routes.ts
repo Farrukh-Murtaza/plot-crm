@@ -54,8 +54,8 @@ export const usersRouter = Router();
 usersRouter.use(authenticate, requirePermission('users:manage'));
 
 usersRouter.get('/', async (req, res) => {
-    const { role } = z.object({ role: z.enum(['ADMIN', 'ACCOUNTANT', 'CUSTOMER']).optional() }).parse(req.query);
-    res.json(await prisma.user.findMany({ where: { role }, select: userSelect, orderBy: { name: 'asc' } }));
+    const { role, personId } = z.object({ role: z.enum(['ADMIN', 'ACCOUNTANT', 'CUSTOMER']).optional(), personId: z.string().optional() }).parse(req.query);
+    res.json(await prisma.user.findMany({ where: { role, personId }, select: userSelect, orderBy: { name: 'asc' } }));
 });
 
 usersRouter.post('/', async (req, res) => {

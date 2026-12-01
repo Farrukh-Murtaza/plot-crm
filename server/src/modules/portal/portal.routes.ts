@@ -10,6 +10,8 @@ import { AppError, notFound } from '../../lib/errors.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { getPropertyDetail, summarize } from '../properties/properties.service.js';
 import { getReceipt } from '../payments/payments.service.js';
+import { buildStatement } from '../properties/statement.service.js';
+import { duesByPlot } from '../society/dues.service.js';
 
 export const portalRouter = Router();
 portalRouter.use(authenticate, requirePermission('portal:self'));
@@ -51,10 +53,12 @@ portalRouter.get('/properties', async (req, res) => {
         include: { property: { include: { financials: true, installmentPlan: true, payments: true } } },
         orderBy: { registeredAt: 'asc' },
     });
+    const dues = new Map((await duesByPlot(ownerships.map((o) => o.propertyId))).map((d) => [d.propertyId, d]));
     res.json(
         ownerships.map(({ property: { payments, financials, installmentPlan, ...plot }, registeredAt }) => {
             const { schedule: _s, ...summary } = summarize({ payments, financials, installmentPlan });
-            return { ...plot, registeredAt, summary };
+            const d = dues.get(plot.id);
+            return { ...plot, registeredAt, summary, dues: d ? { balance: d.balance, unpaidMonths: d.unpaidMonths, oldestUnpaid: d.oldestUnpaid } : null };
         }),
     );
 });
@@ -63,7 +67,49 @@ portalRouter.get('/properties/:id', async (req, res) => {
     const me = myPersonId(req);
     await assertOwns(me, idParam(req));
     const detail = await getPropertyDetail(idParam(req), { includeInternal: false });
-    res.json({ ...detail, payments: detail.payments.map((p) => publicPayment(p, me)) });
+    const [[dues], documents] = await Promise.all([
+        duesByPlot([detail.id]),
+        prisma.document.findMany({
+            where: { propertyId: detail.id, sharedWithOwner: true },
+            select: { id: true, name: true, type: true, mimeType: true, size: true, uploadedAt: true },
+            orderBy: { uploadedAt: 'desc' },
+        }),
+    ]);
+    res.json({
+        ...detail,
+        // A cancelled earlier booking was someone else's: not shown.
+        payments: detail.payments.filter((p) => !p.cancellationId).map((p) => publicPayment(p, me)),
+        dues: dues ?? null,
+        documents,
+    });
+});
+
+/** Account statement of a plot the customer owns. */
+portalRouter.get('/properties/:id/statement', async (req, res) => {
+    const me = myPersonId(req);
+    await assertOwns(me, idParam(req));
+    const statement = await buildStatement(idParam(req));
+    // Receipt numbers of earlier owners' payments stay visible (they count toward the plot), but not whose they were.
+    res.json({
+        ...statement,
+        pricePayments: statement.pricePayments.map(({ personId, ...p }) => ({ ...p, mine: personId === me })),
+        otherPayments: statement.otherPayments.filter((p) => p.personId === me).map(({ personId: _p, ...p }) => p),
+    });
+});
+
+/** A document the office shared, on a plot the customer owns. */
+portalRouter.get('/documents/:id/file', async (req, res) => {
+    const me = myPersonId(req);
+    const doc = await prisma.document.findUnique({ where: { id: idParam(req) }, include: { file: true } });
+    if (!doc?.file || !doc.sharedWithOwner) throw notFound('Document');
+    await assertOwns(me, doc.propertyId);
+    res.set({
+        'Content-Type': doc.mimeType ?? 'application/octet-stream',
+        'Content-Length': String(doc.file.data.length),
+        'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
+        'Cache-Control': 'private, no-store',
+    });
+    res.end(Buffer.from(doc.file.data));
 });
 
 portalRouter.get('/payments', async (req, res) => {

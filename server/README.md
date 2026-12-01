@@ -128,6 +128,8 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | POST | `/api/properties/:id/documents?name=&type=` | properties:write | Body is the file (PDF/JPG/PNG/WebP, max 10 MB) |
 | GET | `/api/documents/:id/file[?download=1]` | properties:read | The file |
 | DELETE | `/api/documents/:id` | properties:write | |
+| PATCH | `/api/documents/:id` | properties:write | `{ sharedWithOwner }`; upload with `&share=true` to share at once |
+| GET | `/api/properties/:id/statement` | payments:read | Account statement: owner, terms, payments with running total, schedule, dues |
 | GET/POST | `/api/properties/:id/payments` | payments:read / write | Paid payments are posted to the ledger |
 | POST | `/api/payments/:id/confirm` | payments:write | Pending (e.g. cheque) → paid |
 | GET | `/api/payments/:id/receipt` | payments:read | Receipt data |
@@ -163,6 +165,8 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET | `/properties/:id` | Detail + installment schedule (404 if not theirs) |
 | GET | `/payments` | Payments they made |
 | GET | `/payments/:id/receipt` | Payment slip / receipt |
+| GET | `/properties/:id/statement` | Account statement (earlier owners' payments show without whose they were) |
+| GET | `/documents/:id/file` | Documents the office shared with the owner |
 
 ### Sale body example
 

@@ -5,6 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { notFound, unprocessable } from '../../lib/errors.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { getPropertyDetail } from './properties.service.js';
+import { buildStatement } from './statement.service.js';
 
 const STATUSES = ['available', 'sold', 'reserved', 'pending'] as const;
 
@@ -80,6 +81,11 @@ propertiesRouter.get('/', requirePermission('properties:read'), async (req, res)
 
 propertiesRouter.get('/:id', requirePermission('properties:read'), async (req, res) => {
     res.json(await getPropertyDetail(idParam(req), { includeInternal: true }));
+});
+
+/** Printable account statement. */
+propertiesRouter.get('/:id/statement', requirePermission('payments:read'), async (req, res) => {
+    res.json(await buildStatement(idParam(req)));
 });
 
 propertiesRouter.post('/', requirePermission('properties:write'), async (req, res) => {

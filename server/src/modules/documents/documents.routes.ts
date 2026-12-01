@@ -23,6 +23,8 @@ export const DOCUMENT_TYPES = [
 const UploadQuery = z.object({
     name: z.string().trim().min(1).max(200),
     type: z.enum(DOCUMENT_TYPES),
+    /** Let the plot's owner download it from the customer portal. */
+    share: z.stringbool().default(false),
 });
 
 const rawFile = express.raw({ type: Object.keys(FILE_KINDS), limit: MAX_DOCUMENT_BYTES });
@@ -33,7 +35,7 @@ propertyDocumentsRouter.use(authenticate);
 
 propertyDocumentsRouter.post('/', requirePermission('properties:write'), rawFile, async (req, res) => {
     const { propertyId } = req.params as { propertyId: string };
-    const { name, type } = UploadQuery.parse(req.query);
+    const { name, type, share } = UploadQuery.parse(req.query);
     const mimeType = (req.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
     const check = FILE_KINDS[mimeType];
     if (!check) throw unprocessable('Upload a PDF, JPG, PNG or WebP file');
@@ -47,7 +49,7 @@ propertyDocumentsRouter.post('/', requirePermission('properties:write'), rawFile
         const created = await tx.document.create({
             data: {
                 propertyId, name: name.replace(/[\\/\r\n"]/g, '_'), type, mimeType, size: req.body.length,
-                uploadedBy: currentUser(req).name, url: '',
+                uploadedBy: currentUser(req).name, url: '', sharedWithOwner: share,
                 file: { create: { data: req.body } },
             },
         });
@@ -72,6 +74,14 @@ documentsRouter.get('/:id/file', requirePermission('properties:read'), async (re
         'Cache-Control': 'private, no-store',
     });
     res.end(Buffer.from(doc.file.data));
+});
+
+/** Share with / hide from the plot's owner in the portal. */
+documentsRouter.patch('/:id', requirePermission('properties:write'), async (req, res) => {
+    const { sharedWithOwner } = z.object({ sharedWithOwner: z.boolean() }).parse(req.body);
+    const doc = await prisma.document.findUnique({ where: { id: idParam(req) }, select: { id: true } });
+    if (!doc) throw notFound('Document');
+    res.json(await prisma.document.update({ where: { id: doc.id }, data: { sharedWithOwner } }));
 });
 
 documentsRouter.delete('/:id', requirePermission('properties:write'), async (req, res) => {

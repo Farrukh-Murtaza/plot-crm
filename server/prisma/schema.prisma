@@ -471,17 +471,19 @@ model PasswordReset {
 }
 
 model Document {
-  id         String        @id @default(cuid())
-  propertyId String
-  property   Property      @relation(fields: [propertyId], references: [id])
-  name       String // original file name
-  type       String // category: Allotment Letter, CNIC Copy, Transfer Deed…
-  url        String // API path to download the file
-  mimeType   String?
-  size       Int? // bytes
-  uploadedBy String?
-  uploadedAt DateTime      @default(now())
-  file       DocumentFile?
+  id              String        @id @default(cuid())
+  propertyId      String
+  property        Property      @relation(fields: [propertyId], references: [id])
+  name            String // original file name
+  type            String // category: Allotment Letter, CNIC Copy, Transfer Deed…
+  url             String // API path to download the file
+  mimeType        String?
+  size            Int? // bytes
+  uploadedBy      String?
+  /// The plot's current owner can download it from the customer portal.
+  sharedWithOwner Boolean       @default(false)
+  uploadedAt      DateTime      @default(now())
+  file            DocumentFile?
 
   @@index([propertyId])
   @@map("documents")
