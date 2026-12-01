@@ -17,6 +17,8 @@ import { accountsRouter } from './modules/accounts/accounts.routes.js';
 import { journalRouter } from './modules/journal/journal.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { documentsRouter, propertyDocumentsRouter } from './modules/documents/documents.routes.js';
+import { settingsRouter } from './modules/settings/settings.routes.js';
+import { periodsRouter } from './modules/periods/periods.routes.js';
 
 export function createApp() {
     const app = express();
@@ -43,6 +45,8 @@ export function createApp() {
     app.use('/api/documents', documentsRouter);
     app.use('/api/accounts', authenticate, accountsRouter);
     app.use('/api/journal-entries', authenticate, journalRouter);
+    app.use('/api/fiscal-periods', periodsRouter);
+    app.use('/api/settings', settingsRouter);
     app.use('/api/reports', authenticate, requirePermission('reports:read'), reportsRouter);
 
     // Customer portal

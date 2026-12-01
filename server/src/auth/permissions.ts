@@ -22,6 +22,7 @@ export const PERMISSIONS = [
     'accounts:write', // add / rename / deactivate accounts
     'journal:read',
     'journal:write', // manual vouchers, reversals
+    'periods:manage', // open / close fiscal periods (locks posting)
     'reports:read',
 
     'portal:self', // customer portal: own plots, payments and receipts only

@@ -15,6 +15,7 @@ const ListQuery = z.object({
     from: dateSchema.optional(),
     to: dateSchema.optional(),
     sourceType: z.enum(JOURNAL_SOURCES).optional(),
+    q: z.string().trim().min(1).max(100).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });

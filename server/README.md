@@ -133,7 +133,17 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET | `/api/payments/:id/receipt` | payments:read | Receipt data |
 | GET | `/api/reports/overview` | reports:read | Dashboard: plots by status, customers, received this month |
 | GET | `/api/reports/portfolio` | reports:read | Every plot with owner, terms, payments and summary |
-| … | `/api/accounts`, `/api/journal-entries`, `/api/reports/trial-balance` | accounts / journal / reports | See permissions |
+| GET | `/api/accounts?view=tree\|flat&asOf=` | accounts:read | Chart of accounts with `balance` (groups include sub-accounts) |
+| POST/PATCH | `/api/accounts[/:id]` | accounts:write | Add under a group; rename / deactivate |
+| GET | `/api/accounts/:id/ledger?from=&to=` | accounts:read | Opening, running and closing balance |
+| GET/POST | `/api/journal-entries?from=&to=&sourceType=&q=` | journal:read / write | Vouchers; `q` = voucher no., description or reference |
+| POST | `/api/journal-entries/:id/reverse` | journal:write | Manual and opening vouchers only |
+| GET | `/api/reports/trial-balance?asOf=` | reports:read | |
+| GET | `/api/reports/income-statement?from=&to=` | reports:read | Profit & loss |
+| GET | `/api/reports/balance-sheet?asOf=` | reports:read | Profit to date shown as its own equity line |
+| GET/POST | `/api/fiscal-periods` | accounts:read / periods:manage | No overlaps |
+| POST | `/api/fiscal-periods/:id/close` · `/reopen` | periods:manage | Nothing can be posted into a closed period |
+| GET/PUT | `/api/settings` | properties:read / settings:manage | Company details and booking defaults |
 
 **Customer portal** (`/api/me`, CUSTOMER only, own data only)
 
@@ -172,7 +182,8 @@ Pricing works the same way as the web form, but **the server always computes it*
 1. **Only `postJournalEntry()` writes to the ledger**, inside the same `prisma.$transaction` as
    the business record that caused it (see `payments.service.ts`, `sales.service.ts`).
 2. **New automated postings get a function in `posting/postingRules.ts`**, using `SYSTEM_ACCOUNTS` codes.
-3. **Never update or delete journal lines.** Fix mistakes with `POST /journal-entries/:id/reverse`
+3. **Never update or delete journal lines.** Fix manual vouchers with `POST /journal-entries/:id/reverse`;
+   automatic ones (payments, transfers, cancellations) are corrected through the record that created them
    (enforced by database triggers).
 4. **Nothing can be posted into a `CLOSED` fiscal period.**
 5. **Plot money is credited to 2110 Customer Advances** until revenue is recognised (confirm with your accountant).

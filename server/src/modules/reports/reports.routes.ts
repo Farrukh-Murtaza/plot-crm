@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { dateSchema } from '../../lib/money.js';
-import { getOverview, getPortfolio, getTrialBalance } from './reports.service.js';
+import { getBalanceSheet, getIncomeStatement, getOverview, getPortfolio, getTrialBalance } from './reports.service.js';
 
 export const reportsRouter = Router();
 
@@ -18,4 +18,15 @@ reportsRouter.get('/overview', async (_req, res) => {
 /** Every plot with owner, terms, payments and summary: feeds the Reports page. */
 reportsRouter.get('/portfolio', async (_req, res) => {
     res.json(await getPortfolio());
+});
+
+/** Profit & loss for a period (both dates inclusive; omit for all time). */
+reportsRouter.get('/income-statement', async (req, res) => {
+    const range = z.object({ from: dateSchema.optional(), to: dateSchema.optional() }).parse(req.query);
+    res.json(await getIncomeStatement(range));
+});
+
+reportsRouter.get('/balance-sheet', async (req, res) => {
+    const { asOf } = z.object({ asOf: dateSchema.optional() }).parse(req.query);
+    res.json(await getBalanceSheet(asOf));
 });

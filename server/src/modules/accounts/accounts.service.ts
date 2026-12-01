@@ -4,7 +4,6 @@ import { Decimal, ZERO } from '../../lib/money.js';
 import { notFound, unprocessable } from '../../lib/errors.js';
 import { NORMAL_BALANCE } from '../../db/chartOfAccounts.js';
 
-export type AccountNode = Account & { children: AccountNode[] };
 
 /** Positive = the account's normal side (debit for assets/expenses, credit for the rest). */
 export const signedBalance = (side: BalanceSide, debit: Decimal, credit: Decimal) =>
@@ -17,9 +16,46 @@ export async function listAccounts(opts: { includeInactive: boolean }) {
     });
 }
 
-export function buildTree(accounts: Account[]): AccountNode[] {
-    const nodes = new Map<string, AccountNode>(accounts.map((a) => [a.id, { ...a, children: [] }]));
-    const roots: AccountNode[] = [];
+/** Debit minus credit per posting account, for entries dated in the range (inclusive). */
+export async function netByAccount(range: { from?: Date; to?: Date } = {}) {
+    const sums = await prisma.journalLine.groupBy({
+        by: ['accountId'],
+        where: range.from || range.to ? { entry: { date: { gte: range.from, lte: range.to } } } : {},
+        _sum: { debit: true, credit: true },
+    });
+    return new Map(sums.map((s) => [s.accountId, (s._sum.debit ?? ZERO).minus(s._sum.credit ?? ZERO)]));
+}
+
+/**
+ * Adds each account's net (debit − credit) into all its parents. Rolling up
+ * the raw net, not the signed balance, keeps contra accounts right: e.g.
+ * Accumulated Depreciation (credit) reduces the Fixed Assets group.
+ */
+export function rollUp(accounts: Pick<Account, 'id' | 'parentId'>[], nets: Map<string, Decimal>) {
+    const parentOf = new Map(accounts.map((a) => [a.id, a.parentId]));
+    const total = new Map<string, Decimal>(accounts.map((a) => [a.id, ZERO]));
+    for (const [id, net] of nets) {
+        for (let at: string | null | undefined = id; at; at = parentOf.get(at)) {
+            if (total.has(at)) total.set(at, total.get(at)!.plus(net));
+        }
+    }
+    return total;
+}
+
+/** Chart of accounts with each account's balance on its normal side (groups include their sub-accounts). */
+export async function listAccountsWithBalances(opts: { includeInactive: boolean; asOf?: Date }) {
+    const [accounts, nets] = await Promise.all([listAccounts(opts), netByAccount({ to: opts.asOf })]);
+    const totals = rollUp(accounts, nets);
+    return accounts.map((a) => {
+        const net = totals.get(a.id) ?? ZERO;
+        return { ...a, balance: a.normalBalance === 'DEBIT' ? net : net.negated() };
+    });
+}
+
+export function buildTree<T extends Account>(accounts: T[]): (T & { children: unknown[] })[] {
+    type Node = T & { children: Node[] };
+    const nodes = new Map<string, Node>(accounts.map((a) => [a.id, { ...a, children: [] }]));
+    const roots: Node[] = [];
     for (const node of nodes.values()) {
         const parent = node.parentId ? nodes.get(node.parentId) : undefined;
         (parent ? parent.children : roots).push(node);
