@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { idParam } from '../../lib/params.js';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
-import { notFound } from '../../lib/errors.js';
+import { conflict, notFound } from '../../lib/errors.js';
 import { authenticate, requirePermission } from '../../middleware/auth.js';
 import { PersonBody } from './person.schema.js';
 
@@ -35,12 +35,19 @@ customersRouter.get('/', requirePermission('customers:read'), async (req, res) =
             orderBy: { name: 'asc' },
             skip: (q.page - 1) * q.pageSize,
             take: q.pageSize,
-            include: { _count: { select: { ownerships: { where: { endedAt: null } } } } },
+            include: {
+                ownerships: { where: { endedAt: null }, select: { property: { select: { id: true, number: true, block: true } } } },
+                nomineeFor: { select: { property: { select: { id: true, number: true, block: true } } } },
+            },
         }),
     ]);
     res.json({
         total, page: q.page, pageSize: q.pageSize,
-        items: items.map(({ _count, ...p }) => ({ ...p, propertiesOwned: _count.ownerships })),
+        items: items.map(({ ownerships, nomineeFor, ...p }) => ({
+            ...p,
+            propertiesOwned: ownerships.map((o) => o.property),
+            nomineeOn: nomineeFor.map((n) => n.property),
+        })),
     });
 });
 
@@ -79,4 +86,26 @@ customersRouter.post('/', requirePermission('customers:write'), async (req, res)
 
 customersRouter.patch('/:id', requirePermission('customers:write'), async (req, res) => {
     res.json(await prisma.person.update({ where: { id: idParam(req) }, data: PersonBody.partial().parse(req.body) }));
+});
+
+/** Only a customer with no history can be deleted; anyone else should be set to inactive. */
+customersRouter.delete('/:id', requirePermission('customers:write'), async (req, res) => {
+    const person = await prisma.person.findUnique({
+        where: { id: idParam(req) },
+        include: {
+            _count: { select: { ownerships: true, nomineeFor: true, nomineesAppointed: true, payments: true, journalLines: true, transfersIn: true, transfersOut: true } },
+            user: { select: { id: true } },
+        },
+    });
+    if (!person) throw notFound('Customer');
+    const c = person._count;
+    const reason =
+        c.ownerships ? 'has owned a plot' :
+        c.nomineeFor || c.nomineesAppointed ? 'is linked to a nominee record' :
+        c.payments || c.journalLines ? 'has payments in the books' :
+        c.transfersIn || c.transfersOut ? 'is part of a transfer' :
+        person.user ? 'has a portal login' : null;
+    if (reason) throw conflict(`This customer ${reason}. Set them to inactive instead.`);
+    await prisma.person.delete({ where: { id: person.id } });
+    res.status(204).end();
 });

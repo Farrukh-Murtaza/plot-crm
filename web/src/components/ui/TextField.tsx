@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type {
     InputHTMLAttributes,
 } from "react";
@@ -25,7 +26,9 @@ export const TextField = ({
     className = "",
     ...props
 }: TextFieldProps) => {
-    const inputId = id || props.name || 'text-field';
+    // Unique per field: a shared fallback id would point every label at the first field on the page.
+    const autoId = useId();
+    const inputId = id || props.name || autoId;
     const displayError = error;
 
     return (

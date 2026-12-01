@@ -7,6 +7,7 @@ export const PAYMENT_TYPES = [
     { value: 'booking', label: 'Booking Fee' },
     { value: 'full_payment', label: 'Full Payment' },
     { value: 'penalty', label: 'Penalty' },
+    { value: 'maintenance', label: 'Monthly Dues' },
     { value: 'other', label: 'Other' },
 ] as const;
 

@@ -5,6 +5,7 @@ import {
     CreditCard,
     DollarSign,
     FileText,
+    Receipt,
     TrendingUp,
 } from 'lucide-react';
 import { PaymentStatusBadge } from '../../../../components/badges';
@@ -18,6 +19,10 @@ interface PaymentListProps {
     installmentPlan?: InstallmentPlan;
     totalPaid: number;
     pendingAmount: number;
+    onConfirmPayment?: (paymentId: string) => void;
+    confirmingId?: string;
+    /** Shows a Slip button on each payment (view, download, email). */
+    onSlip?: (payment: Payment) => void;
 }
 
 const PAGE_SIZE = 5;
@@ -48,6 +53,9 @@ export const PaymentList = ({
     installmentPlan,
     totalPaid,
     pendingAmount,
+    onConfirmPayment,
+    confirmingId,
+    onSlip,
 }: PaymentListProps) => {
     const [showAll, setShowAll] = useState(false);
 
@@ -121,7 +129,31 @@ export const PaymentList = ({
                                     {formatCurrency(payment.amount)}
                                 </td>
                                 <td className="py-3 px-3 text-center">
-                                    <PaymentStatusBadge status={payment.status} />
+                                    <div className="flex items-center justify-center gap-2">
+                                        <PaymentStatusBadge status={payment.status} />
+                                        {onSlip && payment.id && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onSlip(payment)}
+                                                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground hover:border-primary hover:text-primary print:hidden"
+                                                aria-label={`Payment slip ${payment.receiptNo}`}
+                                                title="View, download or email the payment slip"
+                                            >
+                                                <Receipt size={12} /> Slip
+                                            </button>
+                                        )}
+                                    </div>
+                                    {onConfirmPayment && payment.status !== 'paid' && payment.id && (
+                                        <button
+                                            type="button"
+                                            disabled={confirmingId === payment.id}
+                                            onClick={() => onConfirmPayment(payment.id!)}
+                                            className="mt-1 block w-full text-xs font-medium text-primary hover:text-primary-hover disabled:opacity-50"
+                                            title="The money has been received (e.g. the cheque cleared). Posts it to the books."
+                                        >
+                                            {confirmingId === payment.id ? 'Confirming…' : 'Mark received'}
+                                        </button>
+                                    )}
                                 </td>
                             </tr>
                         ))}

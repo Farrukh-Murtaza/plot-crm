@@ -6,10 +6,13 @@ import { formatCurrency } from '../../../utils/helper';
 
 interface PropertyOverviewProps {
     property: PropertyDetail;
-    onEdit: () => void;
+    /** Change price / plan of a sold plot. Omitted when the user can't. */
+    onEdit?: () => void;
+    /** Start a sale of an available plot. */
+    onBook?: () => void;
 }
 
-export const PropertyOverview = ({ property, onEdit }: PropertyOverviewProps) => {
+export const PropertyOverview = ({ property, onEdit, onBook }: PropertyOverviewProps) => {
     const finance = property.financialData;
     return (
         <Card className="p-6">
@@ -23,9 +26,12 @@ export const PropertyOverview = ({ property, onEdit }: PropertyOverviewProps) =>
                     </div>
 
                     <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-                        <span>Block {property.block}</span>
-                        <span>• Street {property.street}</span>
-                        <span>• {property.size} Marla</span>
+                        {property.block && <span>Block {property.block} •</span>}
+                        {property.street && <span>Street {property.street} •</span>}
+                        <span>{property.size} Marla</span>
+                        <span>• {property.dimensions.width} × {property.dimensions.length} ft</span>
+                        {property.isFortyFeet && <span className="text-primary">40 ft road</span>}
+                        {property.isParkFace && !(finance?.parkFaceCharges) && <span className="text-primary">Park Face</span>}
                         {property.isCorner && (
                             <span className="text-primary font-medium">Corner Property</span>
                         )}
@@ -38,14 +44,21 @@ export const PropertyOverview = ({ property, onEdit }: PropertyOverviewProps) =>
                 </div>
 
                 <div className="mt-4 md:mt-0 flex gap-2">
-                    <Button
-                        variant="secondary"
-                        className="flex items-center gap-1"
-                        onClick={onEdit}
-                    >
-                        <Edit size={14} />
-                        Edit Plot
-                    </Button>
+                    {onBook && (
+                        <Button className="flex items-center gap-1" onClick={onBook}>
+                            Book / Sell Plot
+                        </Button>
+                    )}
+                    {onEdit && (
+                        <Button
+                            variant="secondary"
+                            className="flex items-center gap-1"
+                            onClick={onEdit}
+                        >
+                            <Edit size={14} />
+                            Edit Price / Plan
+                        </Button>
+                    )}
                 </div>
             </div>
 

@@ -13,6 +13,8 @@ import {
 } from "react";
 
 import { Link, useNavigate } from "react-router-dom";
+import { requestPasswordReset } from "../api/auth";
+import { errorMessage } from "../api/client";
 
 import { AuthLayout } from "../components/AuthLayout";
 import { Button } from "../components/ui/Button";
@@ -51,33 +53,16 @@ export const ForgotPassword = () => {
         setError("");
 
         try {
-            /*
-             * Replace this with your API request.
-             *
-             * Email:
-             *
-             * await axios.post("/api/forgot-password", {
-             *     email,
-             * });
-             *
-             * WhatsApp OTP:
-             *
-             * await axios.post("/api/password/send-otp", {
-             *     phone,
-             *     channel: "whatsapp",
-             * });
-             */
-
-            await new Promise((resolve) =>
-                setTimeout(resolve, 1000)
+            await requestPasswordReset(
+                resetMethod === "email"
+                    ? { email: email.trim() }
+                    : { phone: phone.trim() }
             );
 
             setSubmitted(true);
         } catch (error) {
             setError(
-                error instanceof Error
-                    ? error.message
-                    : "Something went wrong. Please try again."
+                errorMessage(error)
             );
         } finally {
             setLoading(false);
@@ -375,7 +360,7 @@ export const ForgotPassword = () => {
                                         {" "}
                                         {email}
                                     </span>
-                                    , we've sent instructions to
+                                    , we've sent a 6-digit code to
                                     reset your password.
                                 </p>
                             </>
@@ -402,15 +387,15 @@ export const ForgotPassword = () => {
 
                         <div className="mt-8 space-y-3">
 
-                            {resetMethod === "whatsapp" && (
+                            {(
                                 <Button
                                     type="button"
                                     className="w-full"
                                     onClick={() => {
                                         navigate("/verify-otp", {
                                             state: {
-                                                method: "whatsapp",
-                                                contact: phone,
+                                                method: resetMethod,
+                                                contact: resetMethod === "email" ? email.trim() : phone.trim(),
                                             },
                                         });
                                     }}

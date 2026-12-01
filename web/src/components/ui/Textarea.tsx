@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import React, { forwardRef, useId } from 'react';
 
 interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
     label?: string;
@@ -19,7 +19,9 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(({
     rows = 3,
     ...props
 }, ref) => {
-    const inputId = id || name || 'textarea-field';
+    // Unique per field: a shared fallback id would point every label at the first field on the page.
+    const autoId = useId();
+    const inputId = id || name || autoId;
     const displayError = error;
 
     return (

@@ -1,5 +1,5 @@
 import type { OtpChannel, User } from '../../generated/prisma/client.js';
-import { prisma } from '../../lib/prisma.js';
+import { prisma, type Tx } from '../../lib/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError, badRequest } from '../../lib/errors.js';
 import { DUMMY_PASSWORD_HASH, hashPassword, randomOtp, randomToken, safeEqualHex, sha256, verifyPassword } from '../../lib/crypto.js';
@@ -45,10 +45,10 @@ export function publicUser(user: Pick<User, 'id' | 'name' | 'email' | 'phone' | 
 
 /* --------------------------------- sessions -------------------------------- */
 
-async function issueSession(user: User, opts: { rememberMe: boolean; client: ClientInfo; expiresAt?: Date }) {
+async function issueSession(user: User, opts: { rememberMe: boolean; client: ClientInfo; expiresAt?: Date }, db: Tx | typeof prisma = prisma) {
     const refreshToken = randomToken();
     const expiresAt = opts.expiresAt ?? new Date(Date.now() + (opts.rememberMe ? env.REFRESH_TOKEN_TTL_DAYS : 1) * DAY_MS);
-    const record = await prisma.refreshToken.create({
+    const record = await db.refreshToken.create({
         data: {
             userId: user.id,
             tokenHash: sha256(refreshToken),
@@ -114,16 +114,20 @@ export async function refreshSession(refreshToken: string, client: ClientInfo) {
     }
     if (record.expiresAt <= new Date() || !record.user.isActive) throw expired;
 
-    // Only one concurrent request may rotate a given token.
-    const { count } = await prisma.refreshToken.updateMany({
-        where: { id: record.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-    });
-    if (count === 0) throw expired;
+    // All or nothing: if anything fails, the old token stays valid, so the browser can
+    // safely retry instead of having its retry treated as a stolen token.
+    return prisma.$transaction(async (tx) => {
+        // Only one concurrent request may rotate a given token.
+        const { count } = await tx.refreshToken.updateMany({
+            where: { id: record.id, revokedAt: null },
+            data: { revokedAt: new Date() },
+        });
+        if (count === 0) throw expired;
 
-    const session = await issueSession(record.user, { rememberMe: true, client, expiresAt: record.expiresAt });
-    await prisma.refreshToken.update({ where: { id: record.id }, data: { replacedBy: session.refreshTokenId } });
-    return session;
+        const session = await issueSession(record.user, { rememberMe: true, client, expiresAt: record.expiresAt }, tx);
+        await tx.refreshToken.update({ where: { id: record.id }, data: { replacedBy: session.refreshTokenId } });
+        return session;
+    });
 }
 
 export async function logout(refreshToken: string | undefined) {

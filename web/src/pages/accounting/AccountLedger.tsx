@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { BookOpen, Printer } from 'lucide-react';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { Button, Card, TextField } from '../../components/ui';
+import { useLedger } from '../../api/accounting';
+import { errorMessage } from '../../api/client';
+import { day } from '../../api/mappers';
+import { formatDate } from '../../utils/helper';
+import { entryNo, formatAmount, SOURCE_LABELS, thisFiscalYear, thisMonth, TYPE_LABELS } from '../../utils/accounting';
+
+/** One posting account: opening balance, every line in the period with a running balance, closing balance. */
+export const AccountLedger = () => {
+    const { id } = useParams<{ id: string }>();
+    const navigate = useNavigate();
+    const [range, setRange] = useState<{ from?: string; to?: string }>({});
+    const { data, isLoading, error, isFetching } = useLedger(id, range);
+    const account = data?.account;
+
+    const presets = [
+        { label: 'This month', ...thisMonth() },
+        { label: 'This fiscal year', ...thisFiscalYear() },
+        { label: 'All time', from: undefined, to: undefined },
+    ];
+
+    return (
+        <DashboardLayout
+            title={account ? `${account.code} ${account.name}` : 'Ledger'}
+            icon={BookOpen}
+            onBack={() => navigate('/accounts')}
+            actions={
+                <button type="button" onClick={() => window.print()} className="rounded-lg p-2 hover:bg-muted" aria-label="Print ledger" title="Print">
+                    <Printer size={18} className="text-muted-foreground" />
+                </button>
+            }
+        >
+            {account && (
+                <p className="mb-6 text-sm text-muted-foreground">
+                    {TYPE_LABELS[account.type]} account · normal balance on the {account.normalBalance.toLowerCase()} side
+                    {account.description ? ` · ${account.description}` : ''}
+                </p>
+            )}
+
+            <div className="mb-4 flex flex-col gap-3 print:hidden md:flex-row md:items-end">
+                <TextField label="From" type="date" value={range.from ?? ''} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value || undefined }))} />
+                <TextField label="To" type="date" value={range.to ?? ''} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value || undefined }))} />
+                <div className="flex flex-wrap gap-2">
+                    {presets.map((p) => (
+                        <Button key={p.label} type="button" variant="secondary" onClick={() => setRange({ from: p.from, to: p.to })}>
+                            {p.label}
+                        </Button>
+                    ))}
+                </div>
+            </div>
+
+            {error && <p className="mb-4 text-sm text-danger">{errorMessage(error)}</p>}
+
+            <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="border-b border-border text-xs text-muted-foreground">
+                                <th className="px-4 py-3 text-left">Date</th>
+                                <th className="px-4 py-3 text-left">Voucher</th>
+                                <th className="px-4 py-3 text-left">Description</th>
+                                <th className="px-4 py-3 text-right">Debit</th>
+                                <th className="px-4 py-3 text-right">Credit</th>
+                                <th className="px-4 py-3 text-right">Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {isLoading && <tr><td colSpan={6} className="py-8 text-center text-muted-foreground">Loading…</td></tr>}
+                            {data && (
+                                <tr className="border-b border-border bg-muted/40 font-medium">
+                                    <td className="px-4 py-2" colSpan={5}>
+                                        Opening balance{range.from ? ` on ${formatDate(range.from)}` : ''}
+                                    </td>
+                                    <td className="px-4 py-2 text-right tabular-nums">{formatAmount(data.openingBalance)}</td>
+                                </tr>
+                            )}
+                            {data?.rows.map((r, i) => (
+                                <tr key={`${r.entryId}-${i}`} className="border-b border-border/50 hover:bg-muted/30">
+                                    <td className="whitespace-nowrap px-4 py-2">{formatDate(day(r.date)!)}</td>
+                                    <td className="whitespace-nowrap px-4 py-2">
+                                        <Link to={`/vouchers/${r.entryId}`} className="font-mono text-primary hover:underline">{entryNo(r.entryNo)}</Link>
+                                        <p className="text-xs text-muted-foreground">{SOURCE_LABELS[r.sourceType]}</p>
+                                    </td>
+                                    <td className="px-4 py-2">
+                                        {r.description}
+                                        {r.reference && <span className="ml-1 text-xs text-muted-foreground">({r.reference})</span>}
+                                    </td>
+                                    <td className="px-4 py-2 text-right tabular-nums">{Number(r.debit) ? formatAmount(r.debit) : ''}</td>
+                                    <td className="px-4 py-2 text-right tabular-nums">{Number(r.credit) ? formatAmount(r.credit) : ''}</td>
+                                    <td className="px-4 py-2 text-right tabular-nums">{formatAmount(r.balance)}</td>
+                                </tr>
+                            ))}
+                            {data && data.rows.length === 0 && (
+                                <tr><td colSpan={6} className="py-6 text-center text-muted-foreground">Nothing posted in this period.</td></tr>
+                            )}
+                            {data && (
+                                <tr className="bg-muted/40 font-semibold">
+                                    <td className="px-4 py-2" colSpan={5}>Closing balance{range.to ? ` on ${formatDate(range.to)}` : ''}</td>
+                                    <td className="px-4 py-2 text-right tabular-nums">{formatAmount(data.closingBalance)}</td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </Card>
+        </DashboardLayout>
+    );
+};
+
+export default AccountLedger;

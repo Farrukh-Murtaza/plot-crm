@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback } from 'react';
+import React, { forwardRef, useCallback, useId } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 
 interface SelectOption {
@@ -36,7 +36,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(({
     name,
     ...props
 }, ref) => {
-    const inputId = id || name || 'select-field';
+    // Unique per field: a shared fallback id would point every label at the first field on the page.
+    const autoId = useId();
+    const inputId = id || name || autoId;
 
     // Validate selection
     const validateSelect = useCallback((selectedValue: string): string => {

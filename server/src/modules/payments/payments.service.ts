@@ -5,6 +5,9 @@ import { conflict, notFound, unprocessable } from '../../lib/errors.js';
 import { postJournalEntry } from '../journal/journal.service.js';
 import { paymentReceivedEntry } from '../posting/postingRules.js';
 import { summarize } from '../properties/properties.service.js';
+import { sendMail } from '../../lib/mailer.js';
+import { formatDate } from '../../lib/dates.js';
+import { renderSlip, slipFileName } from './slip.js';
 
 export interface RecordPaymentInput {
     propertyId: string;
@@ -60,6 +63,7 @@ export async function confirmPayment(paymentId: string, opts: { date?: Date; met
         const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { property: { select: { projectId: true } } } });
         if (!payment) throw notFound('Payment');
         if (payment.status === 'paid') throw conflict('This payment is already marked as paid');
+        if (payment.cancellationId) throw conflict('This payment belongs to a cancelled sale and can no longer be confirmed');
         await tx.payment.update({
             where: { id: payment.id },
             data: { status: 'paid', date: opts.date ?? payment.date, method: opts.method ?? payment.method },
@@ -83,7 +87,7 @@ export async function getReceipt(paymentId: string) {
     const payment = await prisma.payment.findUnique({
         where: { id: paymentId },
         include: {
-            person: { select: { id: true, title: true, name: true, cnic: true, fatherHusband: true, fatherHusbandName: true, phone: true, address: true } },
+            person: { select: { id: true, title: true, name: true, cnic: true, fatherHusband: true, fatherHusbandName: true, phone: true, address: true, email: true } },
             property: { include: { financials: true, installmentPlan: true, payments: true } },
             recordedBy: { select: { name: true } },
             journalEntry: { select: { entryNo: true } },
@@ -104,4 +108,53 @@ export async function getReceipt(paymentId: string) {
         recordedBy: recordedBy?.name ?? null,
         voucherNo: journalEntry ? `JV-${String(journalEntry.entryNo).padStart(6, '0')}` : null,
     };
+}
+
+/** The slip as a PDF, for staff (everything) or the customer (no internal fields). */
+export async function slipPdf(paymentId: string, forCustomer: boolean) {
+    const receipt = await getReceipt(paymentId);
+    const pdf = await renderSlip(receipt, { forCustomer, companyFallback: 'Housing Society' });
+    return { receipt, pdf, fileName: slipFileName(receipt) };
+}
+
+/**
+ * Emails the slip to the customer (their email on file unless `to` is given)
+ * and notes it on the plot, so staff can see who was sent what.
+ */
+export async function emailSlip(paymentId: string, to: string | undefined, sentBy: string) {
+    const { receipt, pdf, fileName } = await slipPdf(paymentId, true);
+    const recipient = to ?? receipt.payment.person?.email ?? undefined;
+    if (!recipient) throw unprocessable('This customer has no email address on file. Enter one to send the slip to.');
+
+    const company = receipt.company?.name || 'Housing Society';
+    const name = receipt.payment.person ? `${receipt.payment.person.title} ${receipt.payment.person.name}` : 'Sir / Madam';
+    const plot = `${receipt.property.block ? `${receipt.property.block}-` : ''}${receipt.property.number}`;
+    const amount = `Rs ${Number(receipt.payment.amount).toLocaleString('en-US')}`;
+    const date = formatDate(receipt.payment.date);
+    const contact = [receipt.company?.phone, receipt.company?.email].filter(Boolean).join(' · ');
+    const text = [
+        `Dear ${name},`,
+        '',
+        `Thank you for your payment of ${amount} for Plot ${plot} on ${date}.`,
+        `Your payment slip (receipt no. ${receipt.payment.receiptNo}) is attached.`,
+        '',
+        'Regards,',
+        company,
+        ...(contact ? [contact] : []),
+    ].join('\n');
+    const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const html = text.split('\n').map((line) => (line ? `<p style="margin:0 0 4px">${esc(line)}</p>` : '<br>')).join('');
+
+    const result = await sendMail({
+        to: recipient,
+        subject: `Payment slip ${receipt.payment.receiptNo} - ${company}`,
+        text,
+        html,
+        replyTo: receipt.company?.email || undefined,
+        attachments: [{ filename: fileName, content: pdf, contentType: 'application/pdf' }],
+    });
+    await prisma.note.create({
+        data: { propertyId: receipt.property.id, content: `Payment slip ${receipt.payment.receiptNo} emailed to ${recipient}.`, createdBy: sentBy },
+    });
+    return { to: recipient, ...result };
 }

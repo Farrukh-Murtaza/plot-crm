@@ -16,7 +16,8 @@ export async function getPropertyDetail(id: string, opts: { includeInternal: boo
             financials: true,
             installmentPlan: true,
             payments: { orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] },
-            documents: opts.includeInternal,
+            documents: opts.includeInternal ? { orderBy: { uploadedAt: 'desc' } } : false,
+            cancellations: opts.includeInternal ? { orderBy: { cancelledAt: 'desc' }, include: { person: { select: { id: true, name: true } } } } : false,
             notes: opts.includeInternal ? { orderBy: { createdAt: 'desc' } } : false,
             transfers: opts.includeInternal ? { orderBy: { transferDate: 'desc' }, include: { fromPerson: { select: { id: true, name: true } }, toPerson: { select: { id: true, name: true } } } } : false,
         },
@@ -49,12 +50,13 @@ type WithMoney = {
         planStartDate: Date; installmentType: Parameters<typeof buildSchedule>[0]['installmentType'];
         totalInstallments: number; installmentAmount: Decimal;
     } | null;
-    payments: { status: string; type: string; amount: Decimal }[];
+    /** Payments with a cancellationId belong to a cancelled sale and are ignored. */
+    payments: { status: string; type: string; amount: Decimal; cancellationId?: string | null }[];
 };
 
 export function summarize(p: WithMoney) {
     const totalPaid = p.payments
-        .filter((x) => x.status === 'paid' && (PRICE_PAYMENT_TYPES as string[]).includes(x.type))
+        .filter((x) => x.status === 'paid' && !x.cancellationId && (PRICE_PAYMENT_TYPES as string[]).includes(x.type))
         .reduce((sum, x) => sum.plus(x.amount), ZERO);
 
     if (!p.financials) return { totalAmount: null, totalPaid, pendingAmount: null, schedule: [], nextDue: null };

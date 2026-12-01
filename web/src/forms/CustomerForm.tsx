@@ -13,6 +13,8 @@ interface CustomerFormProps {
     /** Return a message to block the save (e.g. duplicate CNIC). */
     validate?: (data: Person) => string | null;
     isLoading?: boolean;
+    /** Error from the server, e.g. a duplicate CNIC. */
+    serverError?: string | null;
 }
 
 export const CustomerForm: React.FC<CustomerFormProps> = ({
@@ -21,6 +23,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
     onCancel,
     validate,
     isLoading = false,
+    serverError,
 }) => {
     const [formData, setFormData] = useState<Person>(initialData ?? emptyPerson());
     const [error, setError] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
                 showStatus
             />
 
-            {error && <p className="text-sm text-danger">{error}</p>}
+            {(error || serverError) && <p className="text-sm text-danger whitespace-pre-line">{error || serverError}</p>}
 
             <div className="flex gap-3">
                 <Button type="button" variant="secondary" onClick={onCancel} className="flex-1">

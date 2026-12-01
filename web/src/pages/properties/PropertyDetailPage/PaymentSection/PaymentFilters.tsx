@@ -5,7 +5,7 @@ import type { PaymentFilter } from '../../../../constants/payment';
 interface PaymentFiltersProps {
     filter: PaymentFilter;
     onFilterChange: (filter: PaymentFilter) => void;
-    onAddPayment: () => void;
+    onAddPayment?: () => void;
 }
 
 const FILTER_OPTIONS: { value: PaymentFilter; label: string }[] = [
@@ -31,10 +31,12 @@ export const PaymentFilters = ({ filter, onFilterChange, onAddPayment }: Payment
                 ))}
             </select>
 
-            <Button className="flex items-center gap-1" onClick={onAddPayment}>
-                <Plus size={14} />
-                Add Payment
-            </Button>
+            {onAddPayment && (
+                <Button className="flex items-center gap-1" onClick={onAddPayment}>
+                    <Plus size={14} />
+                    Add Payment
+                </Button>
+            )}
         </div>
     );
 };

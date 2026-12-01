@@ -1,100 +1,86 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
 import { Dashboard } from './pages/dashboard/Dashboard';
 import { NotFound } from './pages/NotFound404';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { VerifyOTP } from './pages/VerifyOTP';
+import ChangePassword from './pages/auth/ChangePassword';
+import ResetPassword from './pages/auth/ResetPassword';
 import PropertiesMap from './pages/properties/PropertiesMap';
 import PropertiesDetail from './pages/properties/PropertiesDetail';
 import Customers from './pages/customers/Customers';
 import Reports from './pages/reports/Reports';
 import Settings from './pages/settings/Settings';
+import MyPlots from './pages/portal/MyPlots';
+import MyPlotDetail from './pages/portal/MyPlotDetail';
+import MyProfile from './pages/portal/MyProfile';
+import StatementPage from './pages/receipts/StatementPage';
+import Users from './pages/settings/Users';
+import ReceiptPage from './pages/receipts/ReceiptPage';
+import ChartOfAccounts from './pages/accounting/ChartOfAccounts';
+import AccountLedger from './pages/accounting/AccountLedger';
+import Vouchers from './pages/accounting/Vouchers';
+import VoucherForm from './pages/accounting/VoucherForm';
+import VoucherDetail from './pages/accounting/VoucherDetail';
+import FinancialStatements from './pages/accounting/FinancialStatements';
+import FiscalPeriods from './pages/accounting/FiscalPeriods';
+import Projects from './pages/society/Projects';
+import ProjectDetail from './pages/society/ProjectDetail';
+import Expenses from './pages/society/Expenses';
+import MonthlyDues from './pages/society/MonthlyDues';
+import { RequireAuth } from './auth/RequireAuth';
 
-
-interface PrivateRouteProps {
-  children: React.ReactNode;
-}
-
-
-// Protected Route wrapper
-const PrivateRoute = ({ children }: PrivateRouteProps) => {
-  const user = localStorage.getItem('user');
-  return user ? children : <Navigate to="/" />;
-};
-
+/**
+ * Each private route names the permission it needs. The menu hides what a
+ * user can't open, and the server refuses it anyway: these guards are for a
+ * clear UI, not for security.
+ */
 function App() {
   return (
     <Router>
       <Routes>
+        {/* Public */}
         <Route path="/" element={<Login />} />
-
-        <Route
-          path="/forgot-password"
-          element={<ForgotPassword />}
-        />
-
+        <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/verify-otp" element={<VerifyOTP />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        {/* Signed in, including users who must change a temporary password */}
+        <Route path="/change-password" element={<ChangePassword />} />
 
+        {/* Staff */}
+        <Route path="/dashboard" element={<RequireAuth permission="properties:read"><Dashboard /></RequireAuth>} />
+        <Route path="/properties" element={<RequireAuth permission="properties:read"><PropertiesMap /></RequireAuth>} />
+        <Route path="/properties/:id" element={<RequireAuth permission="properties:read"><PropertiesDetail /></RequireAuth>} />
+        <Route path="/customers" element={<RequireAuth permission="customers:read"><Customers /></RequireAuth>} />
+        <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
+        <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
+        <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
+        <Route path="/properties/:id/statement" element={<RequireAuth permission="payments:read"><StatementPage /></RequireAuth>} />
+        <Route path="/users" element={<RequireAuth permission="users:manage"><Users /></RequireAuth>} />
 
-        <Route
-          path="/dashboard"
-          element={
-            <PrivateRoute>
-              <Dashboard />
-            </PrivateRoute>
-          }
-        />
+        {/* Society */}
+        <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />
+        <Route path="/projects/:id" element={<RequireAuth permission="properties:read"><ProjectDetail /></RequireAuth>} />
+        <Route path="/expenses" element={<RequireAuth permission="accounts:read"><Expenses /></RequireAuth>} />
+        <Route path="/dues" element={<RequireAuth permission="payments:read"><MonthlyDues /></RequireAuth>} />
 
-        <Route
-          path="/properties"
-          element={
-            <PrivateRoute>
-              <PropertiesMap />
-            </PrivateRoute>
-          }
-        />
+        {/* Accounts */}
+        <Route path="/accounts" element={<RequireAuth permission="accounts:read"><ChartOfAccounts /></RequireAuth>} />
+        <Route path="/accounts/:id" element={<RequireAuth permission="accounts:read"><AccountLedger /></RequireAuth>} />
+        <Route path="/vouchers" element={<RequireAuth permission="journal:read"><Vouchers /></RequireAuth>} />
+        <Route path="/vouchers/new" element={<RequireAuth permission="journal:write"><VoucherForm /></RequireAuth>} />
+        <Route path="/vouchers/:id" element={<RequireAuth permission="journal:read"><VoucherDetail /></RequireAuth>} />
+        <Route path="/statements" element={<RequireAuth permission="reports:read"><FinancialStatements /></RequireAuth>} />
+        <Route path="/fiscal-periods" element={<RequireAuth permission="accounts:read"><FiscalPeriods /></RequireAuth>} />
 
-        <Route
-          path="/properties/:id"
-          element={
-            <PrivateRoute>
-              <PropertiesDetail />
-            </PrivateRoute>
-          }
-        />
+        {/* Customer portal */}
+        <Route path="/portal" element={<RequireAuth permission="portal:self"><MyPlots /></RequireAuth>} />
+        <Route path="/portal/payments/:id/receipt" element={<RequireAuth permission="portal:self"><ReceiptPage asCustomer /></RequireAuth>} />
+        <Route path="/portal/plots/:id" element={<RequireAuth permission="portal:self"><MyPlotDetail /></RequireAuth>} />
+        <Route path="/portal/plots/:id/statement" element={<RequireAuth permission="portal:self"><StatementPage asCustomer /></RequireAuth>} />
+        <Route path="/portal/profile" element={<RequireAuth permission="portal:self"><MyProfile /></RequireAuth>} />
 
-        <Route
-          path="/customers"
-          element={
-            <PrivateRoute>
-              <Customers />
-            </PrivateRoute>
-          }
-        />
-
-        <Route
-          path="/reports"
-          element={
-            <PrivateRoute>
-              <Reports />
-            </PrivateRoute>
-          }
-        />
-
-        <Route
-          path="/settings"
-          element={
-            <PrivateRoute>
-              <Settings />
-            </PrivateRoute>
-          }
-        />
-
-
-        <Route
-          path="*"
-          element={<NotFound />}
-        />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </Router>
   );

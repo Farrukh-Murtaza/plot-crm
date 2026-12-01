@@ -1,4 +1,4 @@
-import type { JournalSource } from '../../generated/prisma/client.js';
+import type { JournalSource, Prisma } from '../../generated/prisma/client.js';
 import { prisma, type Tx } from '../../lib/prisma.js';
 import { Decimal, ZERO, toDateString } from '../../lib/money.js';
 import { notFound, unprocessable, conflict } from '../../lib/errors.js';
@@ -34,9 +34,26 @@ export interface JournalEntryInput {
 const entryInclude = {
     lines: {
         orderBy: { lineNo: 'asc' },
-        include: { account: { select: { id: true, code: true, name: true } } },
+        include: {
+            account: { select: { id: true, code: true, name: true } },
+            person: { select: { id: true, name: true } },
+            property: { select: { id: true, number: true, block: true } },
+        },
     },
+    reversalOf: { select: { id: true, entryNo: true } },
+    reversedBy: { select: { id: true, entryNo: true } },
 } as const;
+
+/** Entries store the poster's user id; show their name. */
+async function withCreatorNames<T extends { createdBy: string | null }>(entries: T[]) {
+    const ids = [...new Set(entries.flatMap((e) => (e.createdBy ? [e.createdBy] : [])))];
+    const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    return entries.map((e) => ({ ...e, createdByName: e.createdBy ? (names.get(e.createdBy) ?? null) : null }));
+}
+
+/** Only vouchers entered by hand can be reversed here; automatic ones are corrected through their own screen. */
+export const REVERSIBLE_SOURCES: JournalSource[] = ['MANUAL', 'OPENING'];
 
 export const formatEntryNo = (n: number) => `JV-${String(n).padStart(6, '0')}`;
 
@@ -145,7 +162,8 @@ export async function postJournalEntry(tx: Tx, input: JournalEntryInput) {
 export async function reverseJournalEntry(
     tx: Tx,
     entryId: string,
-    opts: { date: Date; reason: string; createdBy?: string | null },
+    /** allowAutomatic: for the module that owns an automatic entry (e.g. undoing a dues run). */
+    opts: { date: Date; reason: string; createdBy?: string | null; allowAutomatic?: boolean },
 ) {
     const original = await tx.journalEntry.findUnique({
         where: { id: entryId },
@@ -154,6 +172,9 @@ export async function reverseJournalEntry(
     if (!original) throw notFound('Journal entry');
     if (original.status === 'REVERSED') throw conflict(`${formatEntryNo(original.entryNo)} has already been reversed`);
     if (original.sourceType === 'REVERSAL') throw conflict('A reversal entry cannot itself be reversed; post a new entry instead');
+    if (!opts.allowAutomatic && !REVERSIBLE_SOURCES.includes(original.sourceType)) {
+        throw conflict(`${formatEntryNo(original.entryNo)} was posted automatically (${original.sourceType.toLowerCase()}); correct it from the payment, sale or transfer it came from`);
+    }
     if (opts.date < original.date) throw unprocessable('The reversal date cannot be before the original entry date');
 
     const reversal = await postJournalEntry(tx, {
@@ -188,19 +209,29 @@ export async function reverseJournalEntry(
 export async function getJournalEntry(id: string) {
     const entry = await prisma.journalEntry.findUnique({ where: { id }, include: entryInclude });
     if (!entry) throw notFound('Journal entry');
-    return entry;
+    return (await withCreatorNames([entry]))[0]!;
 }
 
 export async function listJournalEntries(q: {
     from?: Date;
     to?: Date;
     sourceType?: JournalSource;
+    /** Voucher no. (JV-000012 or 12), description or reference. */
+    q?: string;
     page: number;
     pageSize: number;
 }) {
-    const where = {
+    const entryNo = q.q?.match(/^(?:JV-?)?0*(\d+)$/i)?.[1];
+    const where: Prisma.JournalEntryWhereInput = {
         date: { gte: q.from, lte: q.to },
         sourceType: q.sourceType,
+        ...(q.q && {
+            OR: [
+                ...(entryNo ? [{ entryNo: Number(entryNo) }] : []),
+                { description: { contains: q.q, mode: 'insensitive' as const } },
+                { reference: { contains: q.q, mode: 'insensitive' as const } },
+            ],
+        }),
     };
     const [total, items] = await prisma.$transaction([
         prisma.journalEntry.count({ where }),
@@ -212,5 +243,5 @@ export async function listJournalEntries(q: {
             take: q.pageSize,
         }),
     ]);
-    return { total, page: q.page, pageSize: q.pageSize, items };
+    return { total, page: q.page, pageSize: q.pageSize, items: await withCreatorNames(items) };
 }

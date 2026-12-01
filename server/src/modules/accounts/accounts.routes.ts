@@ -3,11 +3,13 @@ import { idParam } from '../../lib/params.js';
 import { z } from 'zod';
 import { dateSchema } from '../../lib/money.js';
 import { requirePermission } from '../../middleware/auth.js';
-import { buildTree, createAccount, getAccountLedger, listAccounts, updateAccount } from './accounts.service.js';
+import { buildTree, createAccount, getAccountLedger, listAccountsWithBalances, updateAccount } from './accounts.service.js';
 
 const ListQuery = z.object({
     view: z.enum(['flat', 'tree']).default('tree'),
     includeInactive: z.stringbool().default(false),
+    /** Balances up to and including this date (default: everything posted). */
+    asOf: dateSchema.optional(),
 });
 
 const CreateBody = z.object({
@@ -34,7 +36,7 @@ export const accountsRouter = Router();
 
 accountsRouter.get('/', requirePermission('accounts:read'), async (req, res) => {
     const q = ListQuery.parse(req.query);
-    const accounts = await listAccounts({ includeInactive: q.includeInactive });
+    const accounts = await listAccountsWithBalances({ includeInactive: q.includeInactive, asOf: q.asOf });
     res.json(q.view === 'tree' ? buildTree(accounts) : accounts);
 });
 

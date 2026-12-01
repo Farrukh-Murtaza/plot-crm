@@ -5,7 +5,7 @@ import type { Note } from '../../../types/types';
 
 interface NotesSectionProps {
     notes: Note[];
-    onAddNote: () => void;
+    onAddNote?: () => void;
 }
 
 const PREVIEW_COUNT = 3;
@@ -50,10 +50,12 @@ export const NotesSection = ({ notes, onAddNote }: NotesSectionProps) => {
                     </button>
                 )}
 
-                <Button variant="secondary" className="w-full justify-start" onClick={onAddNote}>
-                    <Plus size={14} className="mr-2" />
-                    Add Note
-                </Button>
+                {onAddNote && (
+                    <Button variant="secondary" className="w-full justify-start" onClick={onAddNote}>
+                        <Plus size={14} className="mr-2" />
+                        Add Note
+                    </Button>
+                )}
             </div>
         </Card>
     );

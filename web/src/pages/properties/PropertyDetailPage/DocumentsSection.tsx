@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, FileText } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, FileText, Upload } from 'lucide-react';
 import { Card } from '../../../components/ui';
 import type { Document } from '../../../types/types';
 import { formatDate } from '../../../utils/helper';
@@ -7,20 +7,32 @@ import { formatDate } from '../../../utils/helper';
 interface DocumentsSectionProps {
     documents: Document[];
     onSelect: (doc: Document) => void;
+    onUpload?: () => void;
 }
 
 const PREVIEW_COUNT = 3;
 
-export const DocumentsSection = ({ documents, onSelect }: DocumentsSectionProps) => {
+export const DocumentsSection = ({ documents, onSelect, onUpload }: DocumentsSectionProps) => {
     const [showAll, setShowAll] = useState(false);
     const displayedDocs = showAll ? documents : documents.slice(0, PREVIEW_COUNT);
 
     return (
         <Card className="p-6">
-            <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
-                <FileText size={16} className="text-primary" />
-                Documents ({documents.length})
-            </h2>
+            <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <FileText size={16} className="text-primary" />
+                    Documents ({documents.length})
+                </h2>
+                {onUpload && (
+                    <button
+                        type="button"
+                        onClick={onUpload}
+                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 print:hidden"
+                    >
+                        <Upload size={14} /> Upload
+                    </button>
+                )}
+            </div>
 
             <div className="space-y-2">
                 {displayedDocs.map((doc) => (
@@ -33,6 +45,7 @@ export const DocumentsSection = ({ documents, onSelect }: DocumentsSectionProps)
                             <p className="text-sm font-medium text-foreground">{doc.name}</p>
                             <p className="text-xs text-muted-foreground">
                                 {doc.type} • {formatDate(doc.uploadedAt)}
+                                {doc.sharedWithOwner && <span className="ml-1 text-success">• Shared</span>}
                             </p>
                         </div>
                         <button

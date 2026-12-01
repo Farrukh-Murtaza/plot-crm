@@ -27,3 +27,9 @@ export const nomineeToPerson = (draft: NomineeDraft): Person => ({
     fatherHusband: draft.relation === 'W/O' ? 'husband' : 'father',
     fatherHusbandName: draft.relationName,
 });
+
+/** What's missing for a new buyer (null if the person exists or is complete). */
+export const buyerProblem = (p: Person): string | null =>
+    !p.id && (!p.name.trim() || !p.phone.trim() || !p.cnic.trim() || !p.fatherHusbandName.trim() || !p.address.trim())
+        ? 'Buyer name, CNIC, father/husband name, phone and address are required.'
+        : null;

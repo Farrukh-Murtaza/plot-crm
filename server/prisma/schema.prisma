@@ -55,6 +55,7 @@ enum PaymentType {
   full_payment
   penalty
   transfer_fee
+  maintenance // monthly development / maintenance dues
   other
 }
 
@@ -109,6 +110,8 @@ enum JournalSource {
   PAYMENT // customer payment / receipt
   BILLING // monthly development / maintenance charges
   TRANSFER // property transfer fee
+  CANCELLATION // booking cancelled: refund + deduction
+  EXPENSE // vendor bill or expense, and paying it
   DEVELOPMENT // contractor bills, development work
   REVERSAL // reversal of another entry
 }
@@ -153,12 +156,14 @@ model Person {
   updatedAt         DateTime       @updatedAt
 
   ownerships        PropertyOwnership[]
-  nomineesAppointed PropertyNominee[]   @relation("NomineeOwner")
-  nomineeFor        PropertyNominee[]   @relation("NomineePerson")
+  nomineesAppointed PropertyNominee[]      @relation("NomineeOwner")
+  nomineeFor        PropertyNominee[]      @relation("NomineePerson")
   payments          Payment[]
   journalLines      JournalLine[]
-  transfersOut      PropertyTransfer[]  @relation("TransferFrom")
-  transfersIn       PropertyTransfer[]  @relation("TransferTo")
+  transfersOut      PropertyTransfer[]     @relation("TransferFrom")
+  transfersIn       PropertyTransfer[]     @relation("TransferTo")
+  cancellations     PropertyCancellation[]
+  duesCharges       DuesCharge[]
   user              User?
 
   @@index([name])
@@ -184,6 +189,7 @@ model Project {
 
   properties   Property[]
   journalLines JournalLine[]
+  bills        Bill[]
 
   @@index([parentId])
   @@map("projects")
@@ -215,6 +221,8 @@ model Property {
   notes           Note[]
   journalLines    JournalLine[]
   transfers       PropertyTransfer[]
+  cancellations   PropertyCancellation[]
+  duesCharges     DuesCharge[]
 
   @@unique([block, number])
   @@index([status])
@@ -293,29 +301,33 @@ model InstallmentPlan {
 /// A receipt from a customer. When status is `paid` it is posted to the
 /// ledger and `journalEntryId` points at that entry.
 model Payment {
-  id             String        @id @default(cuid())
+  id             String                @id @default(cuid())
   propertyId     String
-  property       Property      @relation(fields: [propertyId], references: [id])
+  property       Property              @relation(fields: [propertyId], references: [id])
   personId       String? // who paid (normally the current owner)
-  person         Person?       @relation(fields: [personId], references: [id])
-  date           DateTime      @db.Date
+  person         Person?               @relation(fields: [personId], references: [id])
+  date           DateTime              @db.Date
   description    String
-  receiptNo      String        @unique
-  amount         Decimal       @db.Decimal(14, 2)
+  receiptNo      String                @unique
+  amount         Decimal               @db.Decimal(14, 2)
   type           PaymentType
   status         PaymentStatus
   method         PaymentMethod
   notes          String?
-  journalEntryId String?       @unique
-  journalEntry   JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  journalEntryId String?               @unique
+  journalEntry   JournalEntry?         @relation(fields: [journalEntryId], references: [id])
   recordedById   String?
-  recordedBy     User?         @relation(fields: [recordedById], references: [id])
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  recordedBy     User?                 @relation(fields: [recordedById], references: [id])
+  /// Set when the sale this payment belonged to was cancelled: no longer counts towards the plot's price.
+  cancellationId String?
+  cancellation   PropertyCancellation? @relation(fields: [cancellationId], references: [id])
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   transfer PropertyTransfer?
 
   @@index([propertyId, date])
+  @@index([cancellationId])
   @@map("payments")
 }
 
@@ -339,6 +351,35 @@ model PropertyTransfer {
 
   @@index([propertyId])
   @@map("property_transfers")
+}
+
+/// A booking / sale cancelled by the society. The plot returns to available;
+/// the buyer gets back what they paid minus the deduction.
+model PropertyCancellation {
+  id              String         @id @default(cuid())
+  propertyId      String
+  property        Property       @relation(fields: [propertyId], references: [id])
+  personId        String // owner at the time of cancellation
+  person          Person         @relation(fields: [personId], references: [id])
+  cancelledAt     DateTime       @db.Date
+  reason          String
+  totalAmount     Decimal?       @db.Decimal(14, 2) // sale price at the time (snapshot)
+  paidAmount      Decimal        @db.Decimal(14, 2) // owner's paid balance on the plot
+  deduction       Decimal        @default(0) @db.Decimal(14, 2) // kept by the society
+  refundAmount    Decimal        @default(0) @db.Decimal(14, 2) // paid back = paid - deduction
+  refundMethod    PaymentMethod?
+  refundReference String? // cheque / transaction / voucher number
+  journalEntryId  String?        @unique
+  journalEntry    JournalEntry?  @relation(fields: [journalEntryId], references: [id])
+  createdById     String?
+  createdBy       User?          @relation(fields: [createdById], references: [id])
+  createdAt       DateTime       @default(now())
+
+  payments Payment[]
+
+  @@index([propertyId])
+  @@index([personId])
+  @@map("property_cancellations")
 }
 
 /**
@@ -385,6 +426,10 @@ model User {
   passwordResets    PasswordReset[]
   paymentsRecorded  Payment[]
   transfersRecorded PropertyTransfer[]
+  cancellations     PropertyCancellation[]
+  billsRecorded     Bill[]
+  billPayments      BillPayment[]
+  duesRuns          DuesRun[]
 
   @@map("users")
 }
@@ -426,16 +471,32 @@ model PasswordReset {
 }
 
 model Document {
-  id         String   @id @default(cuid())
-  propertyId String
-  property   Property @relation(fields: [propertyId], references: [id])
-  name       String
-  type       String
-  url        String
-  uploadedAt DateTime @default(now())
+  id              String        @id @default(cuid())
+  propertyId      String
+  property        Property      @relation(fields: [propertyId], references: [id])
+  name            String // original file name
+  type            String // category: Allotment Letter, CNIC Copy, Transfer Deed…
+  url             String // API path to download the file
+  mimeType        String?
+  size            Int? // bytes
+  uploadedBy      String?
+  /// The plot's current owner can download it from the customer portal.
+  sharedWithOwner Boolean       @default(false)
+  uploadedAt      DateTime      @default(now())
+  file            DocumentFile?
 
   @@index([propertyId])
   @@map("documents")
+}
+
+/// File contents, kept apart so listing documents never loads them. Stored in
+/// Postgres so uploads survive redeploys on hosts without a persistent disk.
+model DocumentFile {
+  documentId String   @id
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  data       Bytes
+
+  @@map("document_files")
 }
 
 model Note {
@@ -463,6 +524,10 @@ model Settings {
   defaultInstallmentType InstallmentType @default(monthly)
   defaultPlanYears       Int             @default(3)
   receiptPrefix          String          @default("RCPT-")
+  /// Monthly development / maintenance dues, per marla of plot size. 0 = not billed.
+  duesRatePerMarla       Decimal         @default(0) @db.Decimal(14, 2)
+  /// Day of the month dues are due (1–28).
+  duesDueDay             Int             @default(10)
   updatedAt              DateTime        @updatedAt
 
   @@map("settings")
@@ -498,6 +563,7 @@ model Account {
   updatedAt     DateTime    @updatedAt
 
   lines JournalLine[]
+  bills Bill[]
 
   @@index([parentId])
   @@map("accounts")
@@ -520,8 +586,12 @@ model JournalEntry {
   createdBy    String?
   createdAt    DateTime      @default(now())
 
-  lines   JournalLine[]
-  payment Payment?
+  lines        JournalLine[]
+  payment      Payment?
+  cancellation PropertyCancellation?
+  bill         Bill?
+  billPayment  BillPayment?
+  duesRun      DuesRun?
 
   @@index([date])
   @@index([sourceType, sourceId])
@@ -567,4 +637,117 @@ model FiscalPeriod {
 
   @@index([startDate, endDate])
   @@map("fiscal_periods")
+}
+
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * SOCIETY MANAGEMENT: vendors, bills, monthly dues
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
+
+/// A contractor or supplier the society buys from.
+model Vendor {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  phone     String?
+  cnicNtn   String? // CNIC or NTN, for tax
+  address   String?
+  category  String? // e.g. Civil works, Electrical, Security
+  notes     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bills Bill[]
+
+  @@map("vendors")
+}
+
+/// An expense: a vendor's bill on credit, or something paid on the spot.
+model Bill {
+  id             String        @id @default(cuid())
+  date           DateTime      @db.Date
+  billNo         String? // the vendor's bill / invoice number
+  description    String
+  amount         Decimal       @db.Decimal(14, 2)
+  vendorId       String?
+  vendor         Vendor?       @relation(fields: [vendorId], references: [id])
+  projectId      String?
+  project        Project?      @relation(fields: [projectId], references: [id])
+  /// Expense or capital-work account debited (e.g. 5210 Road Repair, 1320 Development WIP).
+  accountId      String
+  account        Account       @relation(fields: [accountId], references: [id])
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  createdById    String?
+  createdBy      User?         @relation(fields: [createdById], references: [id])
+  createdAt      DateTime      @default(now())
+
+  payments BillPayment[]
+
+  @@index([vendorId])
+  @@index([projectId])
+  @@index([date])
+  @@map("bills")
+}
+
+/// Money paid against a bill.
+model BillPayment {
+  id             String        @id @default(cuid())
+  billId         String
+  bill           Bill          @relation(fields: [billId], references: [id])
+  date           DateTime      @db.Date
+  amount         Decimal       @db.Decimal(14, 2)
+  method         PaymentMethod
+  reference      String? // cheque / transaction no.
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  createdById    String?
+  createdBy      User?         @relation(fields: [createdById], references: [id])
+  createdAt      DateTime      @default(now())
+
+  @@index([billId])
+  @@map("bill_payments")
+}
+
+/// One month's dues billing for every owned plot, posted as one journal entry.
+model DuesRun {
+  id             String        @id @default(cuid())
+  period         String        @unique // "2026-12"
+  dueDate        DateTime      @db.Date
+  ratePerMarla   Decimal       @db.Decimal(14, 2)
+  plotCount      Int
+  total          Decimal       @db.Decimal(14, 2)
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  createdById    String?
+  createdBy      User?         @relation(fields: [createdById], references: [id])
+  createdAt      DateTime      @default(now())
+
+  charges DuesCharge[]
+
+  @@map("dues_runs")
+}
+
+/// One plot's dues for one month, billed to its owner at the time.
+model DuesCharge {
+  id         String   @id @default(cuid())
+  runId      String
+  run        DuesRun  @relation(fields: [runId], references: [id])
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  personId   String
+  person     Person   @relation(fields: [personId], references: [id])
+  period     String // same as the run's, kept here for simple queries
+  dueDate    DateTime @db.Date
+  amount     Decimal  @db.Decimal(14, 2)
+  createdAt  DateTime @default(now())
+
+  @@unique([propertyId, period])
+  @@index([personId])
+  @@map("dues_charges")
 }

@@ -1,5 +1,7 @@
 import type { AppSettings } from '../types/types';
 import { createStore, useStore } from './createStore';
+import { api } from '../api/client';
+import type { InstallmentType } from '../utils/installments';
 
 export const DEFAULT_SETTINGS: AppSettings = {
     companyName: 'Royal Estates',
@@ -12,6 +14,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultInstallmentType: 'monthly',
     defaultPlanYears: 1,
     receiptPrefix: 'R',
+    duesRatePerMarla: 0,
+    duesDueDay: 10,
 };
 
 export const settingsStore = createStore<AppSettings>('royal-estates:v1:settings', () => DEFAULT_SETTINGS);
@@ -20,5 +24,57 @@ export const settingsStore = createStore<AppSettings>('royal-estates:v1:settings
 export const useSettings = (): AppSettings => ({ ...DEFAULT_SETTINGS, ...useStore(settingsStore) });
 export const getSettings = (): AppSettings => ({ ...DEFAULT_SETTINGS, ...settingsStore.get() });
 
-export const saveSettings = (settings: AppSettings) => settingsStore.set(settings);
-export const resetSettings = () => settingsStore.reset();
+/** GET/PUT /api/settings: money fields arrive as decimal strings. */
+interface ApiSettings {
+    companyName: string;
+    companyPhone: string;
+    companyEmail: string;
+    companyAddress: string;
+    defaultRatePerMarla: string;
+    defaultCornerPremium: string;
+    defaultParkFacePremium: string;
+    defaultInstallmentType: InstallmentType;
+    defaultPlanYears: number;
+    receiptPrefix: string;
+    duesRatePerMarla: string;
+    duesDueDay: number;
+}
+
+/** Customers only get the company fields; anything missing keeps its default. */
+const fromApi = (s: Partial<ApiSettings>): AppSettings => {
+    const d = DEFAULT_SETTINGS;
+    const n = (v: string | undefined, fallback: number) => (v === undefined ? fallback : Number(v));
+    return {
+        companyName: s.companyName ?? d.companyName,
+        companyPhone: s.companyPhone ?? d.companyPhone,
+        companyEmail: s.companyEmail ?? d.companyEmail,
+        companyAddress: s.companyAddress ?? d.companyAddress,
+        defaultRatePerMarla: n(s.defaultRatePerMarla, d.defaultRatePerMarla),
+        defaultCornerPremium: n(s.defaultCornerPremium, d.defaultCornerPremium),
+        defaultParkFacePremium: n(s.defaultParkFacePremium, d.defaultParkFacePremium),
+        defaultInstallmentType: s.defaultInstallmentType ?? d.defaultInstallmentType,
+        defaultPlanYears: s.defaultPlanYears ?? d.defaultPlanYears,
+        receiptPrefix: s.receiptPrefix ?? d.receiptPrefix,
+        duesRatePerMarla: n(s.duesRatePerMarla, d.duesRatePerMarla),
+        duesDueDay: s.duesDueDay ?? d.duesDueDay,
+    };
+};
+
+/**
+ * The server holds the settings; this browser keeps a copy so forms can read
+ * them instantly. Called after sign-in.
+ */
+export const loadSettings = async () => settingsStore.set(fromApi(await api.get<ApiSettings>('/settings')));
+
+export const saveSettings = async (settings: AppSettings) => {
+    const saved = await api.put<ApiSettings>('/settings', {
+        ...settings,
+        defaultRatePerMarla: String(settings.defaultRatePerMarla),
+        defaultCornerPremium: String(settings.defaultCornerPremium),
+        defaultParkFacePremium: String(settings.defaultParkFacePremium),
+        duesRatePerMarla: String(settings.duesRatePerMarla),
+    });
+    settingsStore.set(fromApi(saved));
+};
+
+export const resetSettings = () => saveSettings(DEFAULT_SETTINGS);

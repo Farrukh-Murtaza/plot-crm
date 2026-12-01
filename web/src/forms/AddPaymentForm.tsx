@@ -4,31 +4,41 @@ import { Button } from '../components/ui/Button';
 import type { NewPayment } from '../types/types';
 import { Select, Textarea, TextField } from '../components/ui';
 import { PAYMENT_TYPES, PAYMENT_METHODS } from '../constants/payment';
+import { getSettings } from '../data/settings';
+import { newReceiptNo, todayISO } from '../utils/helper';
+
+const STATUS_OPTIONS = [
+    { value: 'paid', label: 'Received' },
+    { value: 'pending', label: 'Pending (e.g. cheque not cleared yet)' },
+] as const;
 
 interface AddPaymentFormProps {
     onSave: (data: NewPayment) => void;
     onCancel: () => void;
     isLoading?: boolean;
+    /** Pre-filled values, e.g. type 'maintenance' and the amount owed when collecting dues. */
+    initial?: Partial<NewPayment>;
 }
 
 
-const emptyForm: NewPayment = {
-    date: new Date().toISOString().split('T')[0],
+const emptyForm = (): NewPayment => ({
+    date: todayISO(),
     description: '',
     amount: 0,
     type: 'installment',
     method: 'cash',
     notes: '',
-    receiptNo: '',
-    status: "pending"
-};
+    receiptNo: newReceiptNo(getSettings().receiptPrefix),
+    status: 'paid',
+});
 
 export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
     onSave,
     onCancel,
     isLoading = false,
+    initial,
 }) => {
-    const [formData, setFormData] = useState<NewPayment>(emptyForm);
+    const [formData, setFormData] = useState<NewPayment>(() => ({ ...emptyForm(), ...initial }));
     const [error, setError] = useState<string | null>(null);
 
     const handleChange = (
@@ -42,7 +52,12 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
             return;
         }
 
-        setFormData(prev => ({ ...prev, [name]: value }));
+        setFormData(prev => ({
+            ...prev,
+            [name]: value,
+            // A cheque is usually pending until it clears.
+            ...(name === 'method' && { status: value === 'cheque' ? 'pending' : 'paid' }),
+        }));
     };
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -54,7 +69,7 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
         }
 
         setError(null);
-        onSave({ ...formData, description: formData.description.trim(), notes: formData.notes?.trim() });
+        onSave({ ...formData, description: formData.description.trim(), receiptNo: formData.receiptNo.trim(), notes: formData.notes?.trim() });
     };
 
 
@@ -109,6 +124,26 @@ export const AddPaymentForm: React.FC<AddPaymentFormProps> = ({
                     options={PAYMENT_METHODS}
                 />
             </div>
+
+            <div className="grid grid-cols-2 gap-4">
+                <TextField
+                    label="Receipt No."
+                    name="receiptNo"
+                    value={formData.receiptNo}
+                    onChange={handleChange}
+                    required
+                />
+                <Select
+                    label="Status"
+                    name="status"
+                    value={formData.status}
+                    onChange={handleChange}
+                    options={STATUS_OPTIONS}
+                />
+            </div>
+            {formData.status === 'paid' && (
+                <p className="text-xs text-muted-foreground">Saved as received: it goes into the books straight away and can't be edited, only reversed by an accountant.</p>
+            )}
 
             <Textarea
                 label="Notes (Optional)"

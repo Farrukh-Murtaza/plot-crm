@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Save, Plus, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { TextField } from '../components/ui';
 import type { OwnerEditData, Person } from '../types/types';
 import { emptyNominee } from '../utils/person';
 import { PersonFields } from './PersonFields';
@@ -42,16 +41,7 @@ export const EditOwnerForm: React.FC<EditOwnerFormProps> = ({
             <PersonFields
                 value={formData.owner}
                 onChange={handleOwnerChange}
-                emailRequired
                 emailPlaceholder="owner@example.com"
-            />
-
-            <TextField
-                label="Join Date"
-                type="date"
-                name="registeredAt"
-                value={formData.registeredAt ?? ''}
-                onChange={(e) => setFormData((prev) => ({ ...prev, registeredAt: e.target.value }))}
             />
 
             {/* Nominee */}

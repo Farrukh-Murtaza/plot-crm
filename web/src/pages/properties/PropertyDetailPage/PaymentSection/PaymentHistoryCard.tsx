@@ -12,7 +12,12 @@ interface PaymentHistoryCardProps {
     pendingAmount: number;
     filter: PaymentFilter;
     onFilterChange: (filter: PaymentFilter) => void;
-    onAddPayment: () => void;
+    onAddPayment?: () => void;
+    /** Mark a pending payment (e.g. a cheque) as cleared. */
+    onConfirmPayment?: (paymentId: string) => void;
+    confirmingId?: string;
+    confirmError?: string | null;
+    onSlip?: (payment: Payment) => void;
 }
 
 export const PaymentHistoryCard = ({
@@ -23,6 +28,10 @@ export const PaymentHistoryCard = ({
     filter,
     onFilterChange,
     onAddPayment,
+    onConfirmPayment,
+    confirmingId,
+    confirmError,
+    onSlip,
 }: PaymentHistoryCardProps) => {
     return (
         <Card className="p-6">
@@ -45,7 +54,11 @@ export const PaymentHistoryCard = ({
                 installmentPlan={installmentPlan}
                 totalPaid={totalPaid}
                 pendingAmount={pendingAmount}
+                onConfirmPayment={onConfirmPayment}
+                confirmingId={confirmingId}
+                onSlip={onSlip}
             />
+            {confirmError && <p className="mt-3 text-sm text-danger">{confirmError}</p>}
         </Card>
     );
 };

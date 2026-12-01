@@ -13,7 +13,9 @@ import {
     useRef,
     useMemo,
 } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { requestPasswordReset, verifyResetOtp } from "../api/auth";
+import { errorMessage } from "../api/client";
 import { AuthLayout } from "../components/AuthLayout";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -127,6 +129,10 @@ const OTPInput = ({
     );
 };
 
+/** The server takes { email } or { phone }, matching how the code was requested. */
+const contactFor = (method: "email" | "whatsapp", contact: string) =>
+    method === "email" ? { email: contact } : { phone: contact };
+
 // Main component
 export const VerifyOTP = () => {
     const navigate = useNavigate();
@@ -178,35 +184,13 @@ export const VerifyOTP = () => {
         setError("");
 
         try {
-            /*
-             * Replace this with your API request:
-             *
-             * await axios.post("/api/password/verify-otp", {
-             *     otp,
-             *     method: verificationMethod,
-             *     contact: contactInfo,
-             * });
-             */
-
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-
-            // Simulate validation
-            if (otp === "123456") {
-                setSubmitted(true);
-                // Navigate to reset password after success
-                setTimeout(() => {
-                    navigate("/reset-password", {
-                        state: {
-                            method: verificationMethod,
-                            contact: contactInfo
-                        },
-                    });
-                }, 2000);
-            } else {
-                setError("Invalid OTP. Please try again.");
-            }
+            const { resetToken } = await verifyResetOtp(contactFor(verificationMethod, contactInfo), otp);
+            setSubmitted(true);
+            setTimeout(() => {
+                navigate("/reset-password", { replace: true, state: { resetToken } });
+            }, 1200);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to verify OTP");
+            setError(errorMessage(err));
         } finally {
             setLoading(false);
         }
@@ -219,20 +203,11 @@ export const VerifyOTP = () => {
         setError("");
 
         try {
-            /*
-             * Replace with your API:
-             *
-             * await axios.post("/api/password/resend-otp", {
-             *     method: verificationMethod,
-             *     contact: contactInfo,
-             * });
-             */
-
-            await new Promise((resolve) => setTimeout(resolve, 1000));
+            await requestPasswordReset(contactFor(verificationMethod, contactInfo));
             setResendCooldown(60);
             setError("");
         } catch (err) {
-            setError(`Failed to resend OTP. Please try again. ${err}`);
+            setError(errorMessage(err));
         } finally {
             setLoading(false);
         }
@@ -242,12 +217,10 @@ export const VerifyOTP = () => {
         return verificationMethod === "email" ? "Email" : "WhatsApp";
     };
 
-    const getMethodContact = () => {
-        return contactInfo || (verificationMethod === "email"
-            ? "your-email@example.com"
-            : "+1 215 555 1234"
-        );
-    };
+    const getMethodContact = () => contactInfo;
+
+    // Opened directly or after a reload: we don't know where the code was sent.
+    if (!contactInfo) return <Navigate to="/forgot-password" replace />;
 
     return (
         <AuthLayout>

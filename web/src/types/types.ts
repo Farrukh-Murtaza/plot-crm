@@ -5,6 +5,7 @@ import type { ReportType } from '../constants/report';
 import type { PaymentType, PaymentMethod, PaymentStatus } from '../constants/payment';
 import type { PropertyStatus } from '../constants/property';
 import type { InstallmentType } from '../utils/installments';
+import type { ApiCancellation, ApiTransfer, ScheduleRow } from '../api/types';
 
 /* -------------------------------------------------------------------------- */
 /*                                  COMMON                                    */
@@ -119,10 +120,12 @@ export interface Payment {
     status: PaymentStatus;
     method: PaymentMethod;
     notes?: string;
+    /** Belongs to a cancelled sale: kept for the record, no longer counts. */
+    cancelled?: boolean;
 }
 
 /** What AddPaymentForm collects; the page adds `id` and `propertyId`. */
-export type NewPayment = Omit<Payment, 'id' | 'propertyId'>;
+export type NewPayment = Omit<Payment, 'id' | 'propertyId' | 'cancelled'>;
 
 /* -------------------------------------------------------------------------- */
 /*                                 DOCUMENT                                   */
@@ -134,6 +137,11 @@ export interface Document {
     type: string;
     uploadedAt: string;
     url: string;
+    mimeType?: string | null;
+    size?: number | null;
+    uploadedBy?: string | null;
+    /** The plot's owner can download it from the portal. */
+    sharedWithOwner?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -191,6 +199,10 @@ export interface Property {
     };
     isParkFace: boolean;
     isCorner: boolean;
+    /** Faces a 40-ft road. */
+    isFortyFeet?: boolean;
+    /** The society phase this plot is in. */
+    projectId?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -232,6 +244,12 @@ export interface PropertyDetail extends Property {
 
     installmentPlan?: InstallmentPlan;
     financialData?: PropertyFinancialData,
+
+    /** Installment-by-installment status, computed by the server. */
+    schedule?: ScheduleRow[];
+    /** Resale history, newest first. */
+    transfers?: ApiTransfer[];
+    cancellations?: ApiCancellation[];
 }
 
 
@@ -268,6 +286,11 @@ export interface AppSettings {
     defaultPlanYears: number;
 
     receiptPrefix: string;
+
+    /** Monthly development / maintenance dues per marla; 0 = not billed. */
+    duesRatePerMarla: number;
+    /** Day of the month the dues are due. */
+    duesDueDay: number;
 }
 
 /* -------------------------------------------------------------------------- */
