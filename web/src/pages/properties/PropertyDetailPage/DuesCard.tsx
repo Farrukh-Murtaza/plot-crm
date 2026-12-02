@@ -12,12 +12,13 @@ interface DuesCardProps {
     propertyId: string;
     /** Opens the payment form pre-filled for dues. */
     onReceive?: (dues: PlotDues) => void;
+    expanded?: boolean;
 }
 
 /** This plot's monthly dues: what's owed and the last few months. Hidden if it has never been billed. */
-export const DuesCard = ({ propertyId, onReceive }: DuesCardProps) => {
+export const DuesCard = ({ propertyId, onReceive, expanded = false }: DuesCardProps) => {
     const { data } = usePlotDues(propertyId);
-    const [showAll, setShowAll] = useState(false);
+    const [showAll, setShowAll] = useState(expanded);
     if (!data || (data.months.length === 0 && Number(data.paid) === 0)) return null;
 
     const balance = Number(data.balance);

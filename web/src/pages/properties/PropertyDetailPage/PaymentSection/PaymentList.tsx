@@ -23,6 +23,8 @@ interface PaymentListProps {
     confirmingId?: string;
     /** Shows a Slip button on each payment (view, download, email). */
     onSlip?: (payment: Payment) => void;
+    /** Start with every payment shown. */
+    expanded?: boolean;
 }
 
 const PAGE_SIZE = 5;
@@ -56,8 +58,9 @@ export const PaymentList = ({
     onConfirmPayment,
     confirmingId,
     onSlip,
+    expanded = false,
 }: PaymentListProps) => {
-    const [showAll, setShowAll] = useState(false);
+    const [showAll, setShowAll] = useState(expanded);
 
     const filteredPayments = useMemo(() => {
         if (filter === 'all') return payments;

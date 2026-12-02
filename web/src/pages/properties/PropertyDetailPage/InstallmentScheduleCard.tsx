@@ -15,8 +15,9 @@ const STATUS_STYLE: Record<ScheduleRow['status'], string> = {
 const PREVIEW = 6;
 
 /** The server's installment schedule: each row's due date, amount, what's been paid and its status. */
-export const InstallmentScheduleCard = ({ schedule }: { schedule: ScheduleRow[] }) => {
-    const [showAll, setShowAll] = useState(false);
+/** `expanded`: start with every row shown (e.g. in its own tab). */
+export const InstallmentScheduleCard = ({ schedule, expanded = false }: { schedule: ScheduleRow[]; expanded?: boolean }) => {
+    const [showAll, setShowAll] = useState(expanded);
     // Start the preview at the first unpaid installment, so the useful rows are visible.
     const firstOpen = Math.max(schedule.findIndex((r) => r.status !== 'paid'), 0);
     const start = Math.max(Math.min(firstOpen, schedule.length - PREVIEW), 0);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FileText, Home, Printer } from 'lucide-react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Ban, Edit, Home, Printer, Upload } from 'lucide-react';
 import { useAuth } from '../../../auth/useAuth';
 import { errorMessage } from '../../../api/client';
 import {
@@ -27,18 +27,19 @@ import { Button } from '../../../components/ui';
 import { FullPageSpinner } from '../../../auth/RequireAuth';
 import { DashboardLayout } from '../../../components/layout/DashboardLayout';
 
-import { PropertyOverview } from './PropertyOverview';
+import { PropertyHeader, type MenuAction } from './PropertyHeader';
+import { PropertyTabs, type TabDef } from './PropertyTabs';
 import { OwnerInformation } from './OwnerInformation';
 import { PaymentHistoryCard } from './PaymentSection/PaymentHistoryCard';
 import { InstallmentScheduleCard } from './InstallmentScheduleCard';
-import { QuickActionsCard } from '../PropertyDetailPage/QuickActionsButton';
 import { DocumentsSection } from './DocumentsSection';
 import { NotesSection } from './NotesSection';
 import { PropertyActionModals } from './PropertyActionModals';
 import { SaleHistoryCard } from './SaleHistoryCard';
 import { DuesCard } from './DuesCard';
 import { SlipModal } from './PaymentSection/SlipModal';
-import { monthName } from '../../../utils/accounting';
+import { formatAmount, monthName } from '../../../utils/accounting';
+import { usePlotDues } from '../../../api/society';
 
 type ModalKey = 'editPlot' | 'bookPlot' | 'editOwner' | 'addPayment' | 'addNote' | 'transfer' | 'cancelSale' | 'upload';
 
@@ -48,6 +49,9 @@ export const PropertyDetailPage = () => {
     const { can } = useAuth();
 
     const { data: property, isLoading, error: loadError } = usePropertyDetail(id);
+    const { data: dues } = usePlotDues(id);
+    // The open tab lives in the address (?tab=schedule), so refresh and shared links keep it.
+    const [searchParams, setSearchParams] = useSearchParams();
 
     const updateTerms = useUpdateSaleTerms();
     const bookProperty = useBookProperty();
@@ -144,114 +148,121 @@ export const PropertyDetailPage = () => {
     // Payments of a cancelled sale stay on record (see Sale History) but aren't part of the current sale.
     const currentPayments = property.payments.filter((p) => !p.cancelled);
 
+    const openAddPayment = () => { setPaymentInitial(undefined); setOpenModal('addPayment'); };
+    const hasDues = !!dues && (dues.months.length > 0 || Number(dues.paid) > 0);
+    const duesOwed = Number(dues?.balance ?? 0);
+    const schedule = property.schedule ?? [];
+
+    const tabs: TabDef[] = [
+        ...(isOwned ? [{ id: 'payments', label: 'Payments', badge: currentPayments.length }] : []),
+        ...(schedule.length ? [{ id: 'schedule', label: 'Installment Schedule', badge: schedule.length }] : []),
+        ...(hasDues ? [{ id: 'dues', label: 'Monthly Dues', badge: duesOwed > 0 ? formatAmount(duesOwed) : undefined, warn: duesOwed > 0 }] : []),
+        ...(property.owner ? [{ id: 'owner', label: 'Owner & Nominee' }] : []),
+        { id: 'documents', label: 'Documents', badge: property.documents.length },
+        { id: 'notes', label: 'Notes', badge: property.notes.length },
+        ...((property.transfers?.length || property.cancellations?.length)
+            ? [{ id: 'history', label: 'Sale History', badge: (property.transfers?.length ?? 0) + (property.cancellations?.length ?? 0) }]
+            : []),
+    ];
+    const requested = searchParams.get('tab');
+    const tab = tabs.find((t) => t.id === requested)?.id ?? tabs[0]!.id;
+    const selectTab = (next: string) => setSearchParams((prev) => {
+        const params = new URLSearchParams(prev);
+        params.set('tab', next);
+        return params;
+    }, { replace: true });
+
+    const more: MenuAction[] = [
+        ...(canSell && isOwned ? [{ label: 'Edit Price / Plan', icon: Edit, onClick: () => setOpenModal('editPlot') }] : []),
+        ...(can('properties:write') ? [{ label: 'Upload Document', icon: Upload, onClick: () => setOpenModal('upload') }] : []),
+        { label: 'Print this page', icon: Printer, onClick: () => window.print() },
+        ...(canSell && isOwned ? [{ label: 'Cancel Booking', icon: Ban, onClick: () => setOpenModal('cancelSale'), danger: true }] : []),
+    ];
+
     return (
         <DashboardLayout
             title={`Property #${property.number} Details`}
             icon={Home}
             onBack={() => navigate(-1)}
-            actions={
-                <>
-                {isOwned && can('payments:read') && (
-                    <Link
-                        to={`/properties/${id}/statement`}
-                        target="_blank"
-                        className="flex items-center gap-1 rounded-lg p-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
-                        title="Account statement"
-                        aria-label="Account statement"
-                    >
-                        <FileText size={18} /> <span className="hidden sm:inline">Statement</span>
-                    </Link>
-                )}
-                <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="p-2 rounded-lg hover:bg-muted transition-colors"
-                    aria-label="Print property details"
-                    title="Print"
-                >
-                    <Printer size={18} className="text-muted-foreground" />
-                </button>
-                </>
-            }
         >
-            <div>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {/* Main Column */}
-                    <div className="lg:col-span-2 space-y-6">
-                        <PropertyOverview
-                            property={property}
-                            onEdit={canSell && isOwned ? () => setOpenModal('editPlot') : undefined}
-                            onBook={canSell && property.status === 'available' ? () => setOpenModal('bookPlot') : undefined}
+            <div className="space-y-5">
+                <PropertyHeader
+                    property={property}
+                    onBook={canSell && property.status === 'available' ? () => setOpenModal('bookPlot') : undefined}
+                    onAddPayment={isOwned && can('payments:write') ? openAddPayment : undefined}
+                    onTransfer={isOwned && canSell ? () => setOpenModal('transfer') : undefined}
+                    statementHref={isOwned && can('payments:read') ? `/properties/${id}/statement` : undefined}
+                    more={more}
+                />
+
+                <PropertyTabs tabs={tabs} active={tab} onChange={selectTab} />
+
+                <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+                    {tab === 'payments' && (
+                        <PaymentHistoryCard
+                            expanded
+                            payments={currentPayments}
+                            installmentPlan={property.installmentPlan}
+                            totalPaid={property.financialData?.totalPaid ?? 0}
+                            pendingAmount={property.financialData?.pendingAmount ?? 0}
+                            filter={paymentFilter}
+                            onFilterChange={setPaymentFilter}
+                            onAddPayment={can('payments:write') ? openAddPayment : undefined}
+                            onConfirmPayment={can('payments:write') ? (paymentId) => confirmPayment.mutate(paymentId) : undefined}
+                            confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
+                            confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
+                            onSlip={can('payments:read') ? setSlipPayment : undefined}
                         />
+                    )}
 
-                        {property.owner && (
-                            <OwnerInformation
-                                owner={property.owner}
-                                registeredAt={property.ownership?.registeredAt}
-                                nominee={property.nomineePerson && property.nominee
-                                    ? { name: property.nomineePerson.name, relation: property.nominee.nomineeRelation, relationName: property.nominee.nomineeRelationName }
-                                    : undefined}
-                                onEdit={canSell && can('customers:write') ? () => setOpenModal('editOwner') : undefined}
-                            />
-                        )}
+                    {tab === 'schedule' && <InstallmentScheduleCard expanded schedule={schedule} />}
 
-                        {isOwned && (
-                            <PaymentHistoryCard
-                                payments={currentPayments}
-                                installmentPlan={property.installmentPlan}
-                                totalPaid={property.financialData?.totalPaid ?? 0}
-                                pendingAmount={property.financialData?.pendingAmount ?? 0}
-                                filter={paymentFilter}
-                                onFilterChange={setPaymentFilter}
-                                onAddPayment={can('payments:write') ? () => { setPaymentInitial(undefined); setOpenModal('addPayment'); } : undefined}
-                                onConfirmPayment={can('payments:write') ? (paymentId) => confirmPayment.mutate(paymentId) : undefined}
-                                confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
-                                confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
-                                onSlip={can('payments:read') ? setSlipPayment : undefined}
-                            />
-                        )}
-
-                        {property.schedule && property.schedule.length > 0 && (
-                            <InstallmentScheduleCard schedule={property.schedule} />
-                        )}
-
-                        <SaleHistoryCard transfers={property.transfers} cancellations={property.cancellations} />
-                    </div>
-
-                    {/* Sidebar */}
-                    <div className="space-y-6">
-                        <QuickActionsCard
-                            onAddPayment={isOwned && can('payments:write') ? () => { setPaymentInitial(undefined); setOpenModal('addPayment'); } : undefined}
-                            onTransfer={isOwned && canSell ? () => setOpenModal('transfer') : undefined}
-                            onUploadDocument={can('properties:write') ? () => setOpenModal('upload') : undefined}
-                            onCancelSale={isOwned && canSell ? () => setOpenModal('cancelSale') : undefined}
-                        />
-
+                    {tab === 'dues' && (
                         <DuesCard
+                            expanded
                             propertyId={property.id}
                             onReceive={can('payments:write')
-                                ? (dues) => {
+                                ? (d) => {
                                     setPaymentInitial({
                                         type: 'maintenance',
-                                        amount: Number(dues.balance),
-                                        description: dues.oldestUnpaid ? `Monthly dues from ${monthName(dues.oldestUnpaid)}` : 'Monthly dues',
+                                        amount: Number(d.balance),
+                                        description: d.oldestUnpaid ? `Monthly dues from ${monthName(d.oldestUnpaid)}` : 'Monthly dues',
                                     });
                                     setOpenModal('addPayment');
                                 }
                                 : undefined}
                         />
+                    )}
 
+                    {tab === 'owner' && property.owner && (
+                        <OwnerInformation
+                            owner={property.owner}
+                            registeredAt={property.ownership?.registeredAt}
+                            nominee={property.nomineePerson && property.nominee
+                                ? { name: property.nomineePerson.name, relation: property.nominee.nomineeRelation, relationName: property.nominee.nomineeRelationName }
+                                : undefined}
+                            onEdit={canSell && can('customers:write') ? () => setOpenModal('editOwner') : undefined}
+                        />
+                    )}
+
+                    {tab === 'documents' && (
                         <DocumentsSection
+                            expanded
                             documents={property.documents}
                             onSelect={setSelectedDocument}
                             onUpload={can('properties:write') ? () => setOpenModal('upload') : undefined}
                         />
+                    )}
 
+                    {tab === 'notes' && (
                         <NotesSection
+                            expanded
                             notes={property.notes}
                             onAddNote={can('properties:write') ? () => setOpenModal('addNote') : undefined}
                         />
-                    </div>
+                    )}
+
+                    {tab === 'history' && <SaleHistoryCard transfers={property.transfers} cancellations={property.cancellations} />}
                 </div>
             </div>
 

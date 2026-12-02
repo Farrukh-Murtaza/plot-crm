@@ -8,12 +8,13 @@ interface DocumentsSectionProps {
     documents: Document[];
     onSelect: (doc: Document) => void;
     onUpload?: () => void;
+    expanded?: boolean;
 }
 
 const PREVIEW_COUNT = 3;
 
-export const DocumentsSection = ({ documents, onSelect, onUpload }: DocumentsSectionProps) => {
-    const [showAll, setShowAll] = useState(false);
+export const DocumentsSection = ({ documents, onSelect, onUpload, expanded = false }: DocumentsSectionProps) => {
+    const [showAll, setShowAll] = useState(expanded);
     const displayedDocs = showAll ? documents : documents.slice(0, PREVIEW_COUNT);
 
     return (

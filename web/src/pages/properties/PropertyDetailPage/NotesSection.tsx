@@ -6,12 +6,13 @@ import type { Note } from '../../../types/types';
 interface NotesSectionProps {
     notes: Note[];
     onAddNote?: () => void;
+    expanded?: boolean;
 }
 
 const PREVIEW_COUNT = 3;
 
-export const NotesSection = ({ notes, onAddNote }: NotesSectionProps) => {
-    const [showAll, setShowAll] = useState(false);
+export const NotesSection = ({ notes, onAddNote, expanded = false }: NotesSectionProps) => {
+    const [showAll, setShowAll] = useState(expanded);
     const displayedNotes = showAll ? notes : notes.slice(0, PREVIEW_COUNT);
 
     return (

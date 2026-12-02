@@ -18,6 +18,7 @@ interface PaymentHistoryCardProps {
     confirmingId?: string;
     confirmError?: string | null;
     onSlip?: (payment: Payment) => void;
+    expanded?: boolean;
 }
 
 export const PaymentHistoryCard = ({
@@ -32,6 +33,7 @@ export const PaymentHistoryCard = ({
     confirmingId,
     confirmError,
     onSlip,
+    expanded,
 }: PaymentHistoryCardProps) => {
     return (
         <Card className="p-6">
@@ -57,6 +59,7 @@ export const PaymentHistoryCard = ({
                 onConfirmPayment={onConfirmPayment}
                 confirmingId={confirmingId}
                 onSlip={onSlip}
+                expanded={expanded}
             />
             {confirmError && <p className="mt-3 text-sm text-danger">{confirmError}</p>}
         </Card>
