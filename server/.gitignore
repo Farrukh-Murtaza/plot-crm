@@ -4,3 +4,4 @@ dist
 src/generated
 # Emails saved in development instead of sent
 tmp/
+backups/
