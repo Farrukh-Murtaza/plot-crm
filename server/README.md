@@ -148,6 +148,11 @@ Money values are strings (`"125000.5"`). Dates are `YYYY-MM-DD`.
 | GET/POST | `/api/fiscal-periods` | accounts:read / periods:manage | No overlaps |
 | POST | `/api/fiscal-periods/:id/close` · `/reopen` | periods:manage | Nothing can be posted into a closed period |
 | GET/PUT | `/api/settings` | properties:read / settings:manage | Company details and booking defaults |
+| GET | `/api/public/site` | none | Public website: company contact details, prices, amenities, every plot's size, roads and status (no customer data) |
+| POST | `/api/public/enquiries` | none | Contact form: buying a plot / site visit, reach by phone / WhatsApp. 5 per 15 min per address; honeypot `website` field |
+| GET/PATCH | `/api/website/settings` | website:manage | Prices (rate per marla, corner %, park-facing %) and contact details |
+| GET/POST/PATCH/DELETE | `/api/website/amenities[/:id]` · `POST /reorder` | website:manage | Amenities shown on the website |
+| GET/PATCH | `/api/website/enquiries[/:id]` | enquiries:manage | Enquiries; status NEW / CONTACTED / CLOSED and a staff note |
 | GET/POST/PATCH/DELETE | `/api/projects[/:id]` | properties:read / projects:write | Phases and development works, with plots, budget, spent and paid |
 | POST/DELETE | `/api/projects/:id/properties` | projects:write | `{ propertyIds }` or `{ block }` into a phase |
 | GET/POST/PATCH | `/api/vendors[/:id]` | accounts:read / expenses:write | With billed, paid and outstanding |

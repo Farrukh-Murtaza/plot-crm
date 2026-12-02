@@ -22,6 +22,8 @@ import { periodsRouter } from './modules/periods/periods.routes.js';
 import { projectsRouter } from './modules/society/projects.routes.js';
 import { billsRouter, vendorsRouter } from './modules/society/expenses.routes.js';
 import { duesRouter } from './modules/society/dues.routes.js';
+import { publicRouter } from './modules/website/public.routes.js';
+import { websiteRouter } from './modules/website/website.routes.js';
 
 export function createApp() {
     const app = express();
@@ -36,6 +38,7 @@ export function createApp() {
     // Public
     app.use('/api/health', healthRouter);
     app.use('/api/auth', authRouter);
+    app.use('/api/public', publicRouter);
 
     // Staff (permission checked per route)
     app.use('/api/users', usersRouter);
@@ -54,6 +57,7 @@ export function createApp() {
     app.use('/api/vendors', vendorsRouter);
     app.use('/api/bills', billsRouter);
     app.use('/api/dues', duesRouter);
+    app.use('/api/website', websiteRouter);
     app.use('/api/reports', authenticate, requirePermission('reports:read'), reportsRouter);
 
     // Customer portal
