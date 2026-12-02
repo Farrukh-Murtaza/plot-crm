@@ -20,6 +20,8 @@ export type Permission =
     | 'projects:write'
     | 'expenses:write'
     | 'billing:write'
+    | 'website:manage'
+    | 'enquiries:manage'
     | 'reports:read'
     | 'portal:self';
 

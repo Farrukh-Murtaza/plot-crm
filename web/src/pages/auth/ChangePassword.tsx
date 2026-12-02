@@ -13,7 +13,7 @@ export const ChangePassword = () => {
     const { status, user, signOut } = useAuth();
 
     if (status === 'loading') return <FullPageSpinner />;
-    if (!user) return <Navigate to="/" replace />;
+    if (!user) return <Navigate to="/login" replace />;
 
     const handleSubmit = async (newPassword: string, currentPassword: string) => {
         const session = await changePassword(currentPassword, newPassword);

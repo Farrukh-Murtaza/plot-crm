@@ -33,7 +33,7 @@ export const RequireAuth = ({ children, permission }: RequireAuthProps) => {
     const location = useLocation();
 
     if (status === 'loading') return <FullPageSpinner />;
-    if (!user) return <Navigate to="/" replace state={{ from: location.pathname }} />;
+    if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
     if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
     if (permission && !can(permission)) {
         // A customer who follows a staff link goes to their portal instead of a dead end.

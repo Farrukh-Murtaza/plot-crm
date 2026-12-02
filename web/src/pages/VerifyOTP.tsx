@@ -344,7 +344,7 @@ export const VerifyOTP = () => {
                         {/* Back to Login */}
                         <div className="mt-6 text-center">
                             <Link
-                                to="/"
+                                to="/login"
                                 className="
                                     inline-flex
                                     items-center

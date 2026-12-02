@@ -9,6 +9,7 @@ import { Card } from '../components/ui/Card';
 import { errorMessage } from '../api/client';
 import { FullPageSpinner } from '../auth/RequireAuth';
 import { homePath, useAuth } from '../auth/useAuth';
+import { useCompanyName } from '../api/website';
 
 interface LoginFormData {
     /** Email (staff) or mobile number (customers). */
@@ -21,6 +22,7 @@ const Login: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { status, user, signIn } = useAuth();
+    const companyName = useCompanyName();
     const [formData, setFormData] = useState<LoginFormData>({
         email: '',
         password: '',
@@ -100,7 +102,7 @@ const Login: React.FC = () => {
                             text-foreground
                         "
                     >
-                        Royal Estates
+                        {companyName}
                     </h1>
 
                     <p

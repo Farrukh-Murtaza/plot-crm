@@ -303,7 +303,7 @@ export const ForgotPassword = () => {
 
                         <div className="mt-6 text-center">
                             <Link
-                                to="/"
+                                to="/login"
                                 className="
                                     inline-flex
                                     items-center
@@ -420,7 +420,7 @@ export const ForgotPassword = () => {
 
                         <div className="mt-5">
                             <Link
-                                to="/"
+                                to="/login"
                                 className="
                                     inline-flex
                                     items-center

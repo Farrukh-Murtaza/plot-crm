@@ -8,6 +8,7 @@ import {
     ChevronRight,
     Home,
     FileSpreadsheet,
+    Globe,
     HardHat,
     KeyRound,
     Landmark,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { SidebarNavItem } from "./SidebarNavItem";
 import { useAuth } from "../../auth/useAuth";
+import { useSettings } from "../../data/settings";
 import type { Permission } from "../../auth/AuthContext";
 
 interface SidebarProps {
@@ -62,6 +64,12 @@ const navigation: NavItem[] = [
         href: "/reports",
         permission: "reports:read",
     },
+    {
+        label: "Website",
+        icon: Globe,
+        href: "/website",
+        permission: "enquiries:manage",
+    },
 ];
 
 /** Running the society: shown under a "Society" heading. */
@@ -85,6 +93,7 @@ export const Sidebar = ({
     onClose,
 }: SidebarProps) => {
     const { user, can, signOut } = useAuth();
+    const companyName = useSettings().companyName;
     const allowed = (item: NavItem) => !item.permission || can(item.permission);
     const items = navigation.filter(allowed);
     const sections = [
@@ -140,14 +149,14 @@ export const Sidebar = ({
                     </div>
 
                     {!collapsed && (
-                        <span
+                        <span title={companyName}
                             className="
-                                whitespace-nowrap
+                                truncate whitespace-nowrap
                                 font-bold
                                 text-foreground
                             "
                         >
-                            Royal Estates
+                            {companyName}
                         </span>
                     )}
                 </div>

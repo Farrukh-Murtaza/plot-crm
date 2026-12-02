@@ -1,5 +1,7 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
+import LandingPage from './pages/landing/LandingPage';
+import WebsiteAdmin from './pages/website/WebsiteAdmin';
 import { Dashboard } from './pages/dashboard/Dashboard';
 import { NotFound } from './pages/NotFound404';
 import { ForgotPassword } from './pages/ForgotPassword';
@@ -40,7 +42,8 @@ function App() {
     <Router>
       <Routes>
         {/* Public */}
-        <Route path="/" element={<Login />} />
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/verify-otp" element={<VerifyOTP />} />
         <Route path="/reset-password" element={<ResetPassword />} />
@@ -57,6 +60,7 @@ function App() {
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
         <Route path="/properties/:id/statement" element={<RequireAuth permission="payments:read"><StatementPage /></RequireAuth>} />
         <Route path="/users" element={<RequireAuth permission="users:manage"><Users /></RequireAuth>} />
+        <Route path="/website" element={<RequireAuth permission="enquiries:manage"><WebsiteAdmin /></RequireAuth>} />
 
         {/* Society */}
         <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />

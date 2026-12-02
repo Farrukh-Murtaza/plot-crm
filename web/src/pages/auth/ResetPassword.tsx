@@ -29,7 +29,7 @@ export const ResetPassword = () => {
                         <CheckCircle2 size={48} className="mx-auto mb-4 text-success" />
                         <h1 className="text-2xl font-bold text-foreground">Password updated</h1>
                         <p className="mt-2 text-sm text-muted-foreground">You can now sign in with your new password.</p>
-                        <Link to="/" replace>
+                        <Link to="/login" replace>
                             <Button className="mt-6 w-full">Back to Sign In</Button>
                         </Link>
                     </div>
