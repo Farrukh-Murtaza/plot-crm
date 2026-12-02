@@ -5,3 +5,6 @@ src/generated
 # Emails saved in development instead of sent
 tmp/
 backups/
+
+# Cloud database connection used by tmp/copy-to-cloud.cjs
+.env.production
