@@ -35,6 +35,9 @@ const EnvSchema = z.object({
     /** e.g. "Royal Estates <accounts@royalestates.pk>" */
     MAIL_FROM: z.string().optional(),
     OUTBOX_DIR: z.string().default('tmp/outbox'),
+
+    /** Built web app to serve (default ../web/dist). Served only if it exists. */
+    WEB_DIST: z.string().optional(),
 });
 
 const parsed = EnvSchema.safeParse(process.env);

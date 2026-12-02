@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { existsSync } from 'node:fs';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -62,6 +64,16 @@ export function createApp() {
 
     // Customer portal
     app.use('/api/me', portalRouter);
+
+    // In production the built web app is served from here too: one address, so the
+    // sameSite=strict refresh cookie works and no CORS is needed.
+    const webDist = env.WEB_DIST ?? path.resolve(process.cwd(), '../web/dist');
+    if (existsSync(path.join(webDist, 'index.html'))) {
+        app.use('/assets', express.static(path.join(webDist, 'assets'), { immutable: true, maxAge: '1y' }));
+        app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+        // Client-side routes (/, /login, /properties/…) all load the app's index.html.
+        app.get(/^(?!\/api(\/|$)).*/, (_req, res) => res.sendFile(path.join(webDist, 'index.html')));
+    }
 
     app.use(notFoundHandler);
     app.use(errorHandler);
