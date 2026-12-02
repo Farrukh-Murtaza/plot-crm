@@ -1,5 +1,5 @@
 import type { ElementType, ReactNode } from "react";
-import { ArrowLeft, LogOut, Moon, Sun } from "lucide-react";
+import { ArrowLeft, LogOut, Menu, Moon, Sun } from "lucide-react";
 import { useTheme } from "../../context/useTheme";
 import { useAuth } from "../../auth/useAuth";
 
@@ -11,12 +11,14 @@ export interface HeaderProps {
     onBack?: () => void;
     /** Page-specific buttons, placed before the theme toggle (e.g. Print). */
     actions?: ReactNode;
+    /** Opens the menu on small screens (set by the layout). */
+    onMenu?: () => void;
 }
 
 const iconButton = "p-2 rounded-lg hover:bg-muted transition-colors";
 
 /** Top bar shared by every signed-in page: page title on the left, theme and account on the right. */
-export const Header = ({ title, icon: Icon, onBack, actions }: HeaderProps) => {
+export const Header = ({ title, icon: Icon, onBack, actions, onMenu }: HeaderProps) => {
     const { theme, toggleTheme } = useTheme();
     const { user, signOut } = useAuth();
 
@@ -24,6 +26,11 @@ export const Header = ({ title, icon: Icon, onBack, actions }: HeaderProps) => {
         <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-sm print:hidden">
             <div className="flex h-16 items-center justify-between gap-2 px-4 sm:px-6">
                 <div className="flex min-w-0 items-center gap-2">
+                    {onMenu && (
+                        <button type="button" onClick={onMenu} className={`${iconButton} md:hidden`} aria-label="Open menu">
+                            <Menu size={20} className="text-muted-foreground" />
+                        </button>
+                    )}
                     {onBack && (
                         <button type="button" onClick={onBack} className={iconButton} aria-label="Go back">
                             <ArrowLeft size={20} className="text-muted-foreground" />

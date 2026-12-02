@@ -17,6 +17,7 @@ import {
     Settings,
     UserCog,
     Users,
+    X,
 } from "lucide-react";
 import { SidebarNavItem } from "./SidebarNavItem";
 import { useAuth } from "../../auth/useAuth";
@@ -25,6 +26,8 @@ import type { Permission } from "../../auth/AuthContext";
 interface SidebarProps {
     collapsed: boolean;
     onToggle: () => void;
+    /** Phone drawer: shows a close (X) button instead of collapse. */
+    onClose?: () => void;
 }
 
 interface NavItem {
@@ -79,6 +82,7 @@ const accountsNavigation: NavItem[] = [
 export const Sidebar = ({
     collapsed,
     onToggle,
+    onClose,
 }: SidebarProps) => {
     const { user, can, signOut } = useAuth();
     const allowed = (item: NavItem) => !item.permission || can(item.permission);
@@ -151,7 +155,7 @@ export const Sidebar = ({
                 {!collapsed && (
                     <button
                         type="button"
-                        onClick={onToggle}
+                        onClick={onClose ?? onToggle}
                         className="
                             flex
                             size-8
@@ -163,9 +167,9 @@ export const Sidebar = ({
                             hover:bg-muted
                             hover:text-foreground
                         "
-                        aria-label="Collapse sidebar"
+                        aria-label={onClose ? "Close menu" : "Collapse sidebar"}
                     >
-                        <ChevronLeft size={18} />
+                        {onClose ? <X size={18} /> : <ChevronLeft size={18} />}
                     </button>
                 )}
             </div>
