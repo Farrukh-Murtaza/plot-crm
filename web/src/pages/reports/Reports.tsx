@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
-import { BarChart3, Download, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
+import { BarChart3, Download, FileSpreadsheet, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal } from '../../components/ui';
 import { REPORT_TYPES } from '../../constants/report';
-import { deleteReport, saveReport, useSavedReports } from '../../data/reports';
+import { useDeleteReport, useSaveReport, useSavedReports } from '../../data/reports';
 import { usePortfolio } from '../../api/queries';
 import { errorMessage } from '../../api/client';
 import type { SavedReport } from '../../types/types';
 import { formatDate } from '../../utils/helper';
-import { downloadCsv, runReport } from '../../utils/reports';
+import { downloadCsv, downloadExcel, runReport } from '../../utils/reports';
 import { ReportForm } from './ReportForm';
 
 const typeLabel = (type: SavedReport['type']) => REPORT_TYPES.find((t) => t.value === type)?.label ?? type;
@@ -23,6 +23,8 @@ const filterSummary = (report: SavedReport) => {
 
 export const Reports = () => {
     const reports = useSavedReports();
+    const save = useSaveReport();
+    const remove = useDeleteReport();
     // Live data from the server; the report rows are computed from it in the browser.
     const { data: properties = [], isLoading: loadingData, error: dataError } = usePortfolio();
 
@@ -38,14 +40,17 @@ export const Reports = () => {
 
     const editing = formTarget && formTarget !== 'new' ? formTarget : undefined;
 
-    const handleSave = (data: Parameters<typeof saveReport>[0]) => {
-        const saved = saveReport(editing ? { ...data, id: editing.id, createdAt: editing.createdAt } : data);
-        setSelectedId(saved.id);
-        setFormTarget(null);
+    const handleSave = (data: Parameters<typeof save.mutate>[0]) => {
+        save.mutate(editing ? { ...data, id: editing.id, createdAt: editing.createdAt } : data, {
+            onSuccess: (saved) => {
+                setSelectedId(saved.id);
+                setFormTarget(null);
+            },
+        });
     };
 
     const handleDelete = () => {
-        if (deleteTarget) deleteReport(deleteTarget.id);
+        if (deleteTarget) remove.mutate(deleteTarget.id);
         setDeleteTarget(null);
     };
 
@@ -54,7 +59,7 @@ export const Reports = () => {
             <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center print:hidden">
                 <div>
                     <p className="text-sm text-muted-foreground">
-                        Saved reports are always calculated from your current data.
+                        Saved reports are shared by all staff and always calculated from your current data.
                     </p>
                 </div>
                 <Button className="flex items-center gap-2" onClick={() => setFormTarget('new')}>
@@ -121,6 +126,14 @@ export const Reports = () => {
                                     </p>
                                 </div>
                                 <div className="flex gap-2 print:hidden">
+                                    <Button
+                                        variant="secondary"
+                                        className="flex items-center gap-1"
+                                        onClick={() => downloadExcel(selected.name, result)}
+                                    >
+                                        <FileSpreadsheet size={14} />
+                                        Excel
+                                    </Button>
                                     <Button
                                         variant="secondary"
                                         className="flex items-center gap-1"
@@ -206,6 +219,7 @@ export const Reports = () => {
                         onCancel={() => setFormTarget(null)}
                     />
                 )}
+                {save.error && <p role="alert" className="mt-3 text-sm text-danger">{errorMessage(save.error)}</p>}
             </Modal>
 
             <Modal isOpen={deleteTarget !== null} onClose={() => setDeleteTarget(null)} title="Delete Report" maxWidth="md">

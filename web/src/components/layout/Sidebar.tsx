@@ -15,6 +15,7 @@ import {
     Receipt,
     LogOut,
     Settings,
+    History,
     UserCog,
     Users,
     X,
@@ -201,6 +202,9 @@ export const Sidebar = ({
             <div className="border-t border-border p-3 space-y-1">
                 {can("users:manage") && (
                     <SidebarNavItem label="Users" icon={UserCog} to="/users" collapsed={collapsed} />
+                )}
+                {can("users:manage") && (
+                    <SidebarNavItem label="Activity log" icon={History} to="/activity" collapsed={collapsed} />
                 )}
                 {can("settings:manage") && (
                     <SidebarNavItem

@@ -265,9 +265,10 @@ export interface CustomerRow extends Person {
     id: string;
     propertiesOwned: PlotRef[];
     nomineeOn: PlotRef[];
+    missing: string[];
 }
 
-export const useCustomerList = (params: { q?: string; status?: string; page?: number }) =>
+export const useCustomerList = (params: { q?: string; status?: string; missing?: boolean; page?: number }) =>
     useQuery({
         queryKey: keys.customerList(params),
         queryFn: async () => {
@@ -279,11 +280,32 @@ export const useCustomerList = (params: { q?: string; status?: string; page?: nu
                     id: c.id,
                     propertiesOwned: c.propertiesOwned,
                     nomineeOn: c.nomineeOn,
+                    missing: c.missing ?? [],
                 })),
             };
         },
         placeholderData: keepPreviousData,
     });
+
+export interface DuplicateGroup {
+    reason: string;
+    people: {
+        id: string; title: string; name: string; cnic: string; phone: string; fatherHusbandName: string; address: string;
+        createdAt: string; plots: PlotRef[]; payments: number; missing: string[];
+    }[];
+}
+
+export const useDuplicateCustomers = () =>
+    useQuery({ queryKey: [...keys.customers, 'duplicates'], queryFn: () => api.get<DuplicateGroup[]>('/customers/duplicates') });
+
+/** Keeps `keepId` and folds `fromId` into it (plots, payments and balances move over). */
+export const useMergeCustomers = () => {
+    const invalidate = useInvalidateBusinessData();
+    return useMutation({
+        mutationFn: ({ keepId, fromId }: { keepId: string; fromId: string }) => api.post(`/customers/${keepId}/merge`, { fromId }),
+        onSuccess: invalidate,
+    });
+};
 
 export const useSaveCustomer = () => {
     const invalidate = useInvalidateBusinessData();

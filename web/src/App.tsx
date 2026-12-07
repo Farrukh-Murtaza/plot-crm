@@ -11,6 +11,8 @@ import ResetPassword from './pages/auth/ResetPassword';
 import PropertiesMap from './pages/properties/PropertiesMap';
 import PropertiesDetail from './pages/properties/PropertiesDetail';
 import Customers from './pages/customers/Customers';
+import DuplicateCustomers from './pages/customers/DuplicateCustomers';
+import AuditLog from './pages/settings/AuditLog';
 import Reports from './pages/reports/Reports';
 import Settings from './pages/settings/Settings';
 import MyPlots from './pages/portal/MyPlots';
@@ -57,6 +59,8 @@ function App() {
         <Route path="/properties" element={<RequireAuth permission="properties:read"><PropertiesMap /></RequireAuth>} />
         <Route path="/properties/:id" element={<RequireAuth permission="properties:read"><PropertiesDetail /></RequireAuth>} />
         <Route path="/customers" element={<RequireAuth permission="customers:read"><Customers /></RequireAuth>} />
+        <Route path="/customers/duplicates" element={<RequireAuth permission="customers:read"><DuplicateCustomers /></RequireAuth>} />
+        <Route path="/activity" element={<RequireAuth permission="users:manage"><AuditLog /></RequireAuth>} />
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />

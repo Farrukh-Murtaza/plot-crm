@@ -36,6 +36,8 @@ export interface PlotRef {
 export interface ApiCustomerListItem extends ApiPerson {
     propertiesOwned: PlotRef[];
     nomineeOn: PlotRef[];
+    /** Details still holding import placeholders, e.g. ["CNIC", "phone"]. */
+    missing: string[];
 }
 
 export interface ApiPropertyBase {

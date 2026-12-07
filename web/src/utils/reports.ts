@@ -1,6 +1,7 @@
 import { PAYMENT_METHODS, PAYMENT_TYPES } from '../constants/payment';
 import type { PropertyDetail, SavedReport } from '../types/types';
 import { formatCurrency, formatDate } from './helper';
+import { downloadXlsx } from './xlsx';
 
 export interface ReportResult {
     columns: string[];
@@ -75,6 +76,7 @@ const payments = (report: SavedReport, properties: PropertyDetail[]): ReportResu
             { label: 'Received', value: formatCurrency(sum('paid')) },
             { label: 'Pending', value: formatCurrency(sum('pending')) },
             { label: 'Overdue', value: formatCurrency(sum('overdue')) },
+            ...(all.some(({ payment }) => payment.status === 'void') ? [{ label: 'Void (not counted)', value: formatCurrency(sum('void')) }] : []),
         ],
     };
 };
@@ -189,4 +191,14 @@ export const downloadCsv = (filename: string, result: ReportResult) => {
     link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+};
+
+/** Excel copy of a report: money columns become real numbers so they can be added up. */
+export const downloadExcel = (filename: string, result: ReportResult) => {
+    const toNumber = (v: string) => {
+        const n = Number(v.replace(/[^0-9.-]/g, ''));
+        return v.trim() && /\d/.test(v) && Number.isFinite(n) ? n : v;
+    };
+    const rows = result.rows.map((row) => row.map((v, i) => (result.rightAligned.includes(i) ? toNumber(v) : v)));
+    downloadXlsx(filename, filename, result.columns, rows);
 };

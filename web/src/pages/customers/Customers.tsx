@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, KeyRound, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
+import { AlertTriangle, Copy, Eye, KeyRound, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
 import { CustomerStatusBadge } from '../../components/badges';
@@ -14,7 +14,7 @@ import type { Person } from '../../types/types';
 
 const plotLabel = (p: { number: string; block: string }) => `#${p.block ? `${p.block}-` : ''}${p.number}`;
 
-const STATUS_FILTERS = [{ value: 'all', label: 'All Statuses' }, ...CUSTOMER_STATUS_OPTIONS];
+const STATUS_FILTERS = [{ value: 'all', label: 'All Statuses' }, ...CUSTOMER_STATUS_OPTIONS, { value: 'missing', label: 'Missing details' }];
 
 export const Customers = () => {
     const navigate = useNavigate();
@@ -26,7 +26,8 @@ export const Customers = () => {
     const [page, setPage] = useState(1);
     // Search runs on the server; deferring keeps typing smooth while results load.
     const q = useDeferredValue(search.trim());
-    const { data, isLoading, error: loadError } = useCustomerList({ q, status: statusFilter, page });
+    const missingOnly = statusFilter === 'missing';
+    const { data, isLoading, error: loadError } = useCustomerList({ q, status: missingOnly ? undefined : statusFilter, missing: missingOnly || undefined, page });
     const people = data?.items ?? [];
     const pageCount = data ? Math.max(Math.ceil(data.total / data.pageSize), 1) : 1;
 
@@ -82,12 +83,18 @@ export const Customers = () => {
                         {data ? `${data.total} customer${data.total === 1 ? '' : 's'}` : 'Loading…'}
                     </p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" className="flex items-center gap-2" onClick={() => navigate('/customers/duplicates')}>
+                    <Copy size={16} />
+                    Find duplicates
+                </Button>
                 {canWrite && (
                     <Button className="flex items-center gap-2" onClick={() => setFormTarget('new')}>
                         <Plus size={18} />
                         Add Customer
                     </Button>
                 )}
+                </div>
             </div>
 
             <div className="mb-6 flex flex-col gap-4 md:flex-row">
@@ -140,6 +147,11 @@ export const Customers = () => {
                                                 {person.title} {person.name}
                                             </p>
                                             <p className="text-xs text-muted-foreground">{person.email || '—'}</p>
+                                            {person.missing.length > 0 && (
+                                                <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-warning" title="These were not in the source records. Edit the customer to fill them in.">
+                                                    <AlertTriangle size={12} /> Missing {person.missing.join(', ')}
+                                                </p>
+                                            )}
                                         </td>
                                         <td className="py-3 px-4 text-sm font-mono text-foreground">{person.cnic}</td>
                                         <td className="py-3 px-4 text-sm text-foreground whitespace-nowrap">{person.phone}</td>
