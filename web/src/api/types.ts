@@ -66,6 +66,8 @@ export interface ApiFinancials {
     cornerCharges: Money;
     bookingDate: string | null;
     possessionDate: string | null;
+    /** Lump-sum price: the rate is only total ÷ size. */
+    priceIsAgreed: boolean;
 }
 
 export interface ApiInstallmentPlan {
@@ -92,6 +94,11 @@ export interface ApiPayment {
     journalEntryId: string | null;
     /** Set when the sale this payment belonged to was cancelled. */
     cancellationId: string | null;
+    voidedAt: string | null;
+    voidReason: string | null;
+    voidedBy: string | null;
+    bounced: boolean;
+    chequeClearedAt: string | null;
     createdAt: string;
 }
 
@@ -232,6 +239,8 @@ export interface SaleTerms {
     planYears: number;
     planStartDate: string;
     possessionDate?: string | null;
+    /** A lump-sum price agreed with the buyer; replaces rate × size when set. */
+    agreedTotal?: number | null;
 }
 
 export interface ReceiptInput {

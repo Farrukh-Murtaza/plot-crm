@@ -41,6 +41,9 @@ type PropertyFormState = Property & {
     receiveDownPayment: boolean;
     receiptNo: string;
     receiptMethod: PaymentMethod;
+    /** 'agreed': a lump-sum total instead of rate × size. */
+    priceMode: 'rate' | 'agreed';
+    agreedTotal: number;
 };
 
 interface EditPropertyFormProps {
@@ -127,6 +130,8 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             receiveDownPayment: true,
             receiptNo: newReceiptNo(settings.receiptPrefix),
             receiptMethod: 'cash',
+            priceMode: finance?.priceIsAgreed ? 'agreed' : 'rate',
+            agreedTotal: Number(finance?.totalAmount) || 0,
             nominee: initialData.nomineePerson && initialData.nominee
                 ? {
                     person: initialData.nomineePerson,
@@ -164,7 +169,12 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
     }, [formData.ratePerMarla, formData.isCorner, formData.cornerCharges, formData.isParkFace, formData.parkFaceCharges]);
 
     // Rounded to whole rupees, as the server does.
-    const totalAmount = useMemo(() => Math.round((Number(formData.size) || 0) * newMarlaRate), [newMarlaRate, formData.size]);
+    const isAgreed = formData.priceMode === 'agreed';
+    const totalAmount = useMemo(
+        () => (isAgreed ? Math.round(Number(formData.agreedTotal) || 0) : Math.round((Number(formData.size) || 0) * newMarlaRate)),
+        [isAgreed, formData.agreedTotal, newMarlaRate, formData.size],
+    );
+    const agreedRate = (Number(formData.size) || 0) > 0 ? totalAmount / Number(formData.size) : 0;
 
     // ---------- Installment plan calculation ----------
     const frequencyMonths = FREQUENCY_MONTHS[formData.installmentType];
@@ -217,7 +227,9 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             }
         }
         if (currentStepLabel === 'Pricing & Features') {
-            if (!(Number(formData.ratePerMarla) > 0)) return 'Enter the rate per marla.';
+            if (isAgreed ? !(Number(formData.agreedTotal) > 0) : !(Number(formData.ratePerMarla) > 0)) {
+                return isAgreed ? 'Enter the agreed total price.' : 'Enter the rate per marla.';
+            }
         }
         if (currentStepLabel === 'Installment Plan') {
             if (!formData.planStartDate) return 'Plan start date is required.';
@@ -265,6 +277,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
             installmentType: formData.installmentType,
             planYears: Number(formData.planYears) || 0,
             planStartDate: formData.planStartDate,
+            agreedTotal: isAgreed ? totalAmount : null,
         };
 
         if (!isBooking) {
@@ -357,6 +370,33 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                 <div className="space-y-6">
                     <div>
                         <h3 className="text-sm font-semibold text-foreground dark:text-white mb-4">Pricing Details</h3>
+                        <div className="mb-4 inline-flex rounded-lg border border-border p-0.5" role="group" aria-label="How the price is set">
+                            {([['rate', 'Rate × size'], ['agreed', 'Agreed total']] as const).map(([mode, label]) => (
+                                <button
+                                    key={mode}
+                                    type="button"
+                                    aria-pressed={formData.priceMode === mode}
+                                    onClick={() => setFormData(prev => ({ ...prev, priceMode: mode, agreedTotal: prev.agreedTotal || totalAmount }))}
+                                    className={`rounded-md px-3 py-1.5 text-sm font-medium ${formData.priceMode === mode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        {isAgreed ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <TextField
+                                    label="Agreed total price (PKR)"
+                                    name="agreedTotal"
+                                    value={formData.agreedTotal}
+                                    onChange={handleTextChange}
+                                    type="number"
+                                    required
+                                    helperText="The lump sum agreed with the buyer. Premiums are not added on top."
+                                />
+                                <ReadOnlyField label="Works out to (per marla)" value={agreedRate ? formatCurrency(Math.round(agreedRate)) : '—'} />
+                            </div>
+                        ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <TextField
@@ -383,8 +423,10 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                             </div>
                             <ReadOnlyField label="Total Amount (Calculated)" value={formatCurrency(totalAmount)} />
                         </div>
+                        )}
                     </div>
 
+                    {!isAgreed && (
                     <div>
                         <h3 className="text-sm font-semibold text-foreground dark:text-white mb-4">Premium Features</h3>
                         <div className="space-y-4">
@@ -445,6 +487,7 @@ export const EditPropertyForm: React.FC<EditPropertyFormProps> = ({
                             </div>
                         </div>
                     </div>
+                    )}
                 </div>
             )}
 

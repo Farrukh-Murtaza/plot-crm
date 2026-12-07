@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BookOpen, Printer } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, Printer } from 'lucide-react';
+import { useAuth } from '../../auth/useAuth';
+import type { ReclassifyState } from './VoucherForm';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, TextField } from '../../components/ui';
 import { useLedger } from '../../api/accounting';
@@ -13,6 +15,7 @@ import { entryNo, formatAmount, SOURCE_LABELS, thisFiscalYear, thisMonth, TYPE_L
 export const AccountLedger = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
+    const canMove = useAuth().can('journal:write');
     const [range, setRange] = useState<{ from?: string; to?: string }>({});
     const { data, isLoading, error, isFetching } = useLedger(id, range);
     const account = data?.account;
@@ -88,6 +91,28 @@ export const AccountLedger = () => {
                                     <td className="px-4 py-2">
                                         {r.description}
                                         {r.reference && <span className="ml-1 text-xs text-muted-foreground">({r.reference})</span>}
+                                        {canMove && account && (
+                                            <button
+                                                type="button"
+                                                className="ml-2 inline-flex items-center gap-1 rounded px-1 text-xs text-primary hover:underline print:hidden"
+                                                title="Post a voucher that moves this amount to the right account"
+                                                onClick={() => {
+                                                    const state: ReclassifyState = {
+                                                        reclassify: {
+                                                            accountId: account.id,
+                                                            accountLabel: `${account.code} ${account.name}`,
+                                                            amount: Number(r.debit) ? r.debit : r.credit,
+                                                            side: Number(r.debit) ? 'debit' : 'credit',
+                                                            entryNo: entryNo(r.entryNo),
+                                                            description: r.description,
+                                                        },
+                                                    };
+                                                    navigate('/vouchers/new', { state });
+                                                }}
+                                            >
+                                                <ArrowRightLeft size={12} /> Move
+                                            </button>
+                                        )}
                                     </td>
                                     <td className="px-4 py-2 text-right tabular-nums">{Number(r.debit) ? formatAmount(r.debit) : ''}</td>
                                     <td className="px-4 py-2 text-right tabular-nums">{Number(r.credit) ? formatAmount(r.credit) : ''}</td>

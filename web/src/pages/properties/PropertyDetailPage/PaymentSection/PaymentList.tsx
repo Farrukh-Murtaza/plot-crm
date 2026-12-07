@@ -5,6 +5,7 @@ import {
     CreditCard,
     DollarSign,
     FileText,
+    MoreHorizontal,
     Receipt,
     TrendingUp,
 } from 'lucide-react';
@@ -23,6 +24,8 @@ interface PaymentListProps {
     confirmingId?: string;
     /** Shows a Slip button on each payment (view, download, email). */
     onSlip?: (payment: Payment) => void;
+    /** Shows a Manage button on received payments: clear / bounce a cheque, or void. */
+    onManage?: (payment: Payment) => void;
     /** Start with every payment shown. */
     expanded?: boolean;
 }
@@ -58,6 +61,7 @@ export const PaymentList = ({
     onConfirmPayment,
     confirmingId,
     onSlip,
+    onManage,
     expanded = false,
 }: PaymentListProps) => {
     const [showAll, setShowAll] = useState(expanded);
@@ -113,13 +117,23 @@ export const PaymentList = ({
                         {displayedPayments.map((payment) => (
                             <tr
                                 key={payment.id}
-                                className="border-b border-border/50 hover:bg-muted/50 transition-colors"
+                                className={`border-b border-border/50 hover:bg-muted/50 transition-colors ${payment.status === 'void' ? 'opacity-60' : ''}`}
                             >
                                 <td className="py-3 px-3 text-sm text-foreground whitespace-nowrap">
                                     {formatDate(payment.date)}
                                 </td>
                                 <td className="py-3 px-3 text-sm text-foreground">
                                     {payment.description}
+                                    {payment.status === 'void' && (
+                                        <span className="block text-xs text-danger">
+                                            {payment.bounced ? 'Bounced' : 'Void'}{payment.voidReason ? `: ${payment.voidReason.replace(/^Cheque bounced: /, '')}` : ''}{payment.voidedBy ? ` (${payment.voidedBy})` : ''}
+                                        </span>
+                                    )}
+                                    {payment.method === 'cheque' && payment.status === 'paid' && (
+                                        <span className={`block text-xs ${payment.chequeClearedAt ? 'text-success' : 'text-warning'}`}>
+                                            {payment.chequeClearedAt ? `Cheque cleared ${formatDate(payment.chequeClearedAt)}` : 'Cheque not yet cleared'}
+                                        </span>
+                                    )}
                                 </td>
                                 <td className="py-3 px-3 text-sm font-mono text-foreground">
                                     {payment.receiptNo}
@@ -128,7 +142,7 @@ export const PaymentList = ({
                                     {getPaymentMethodIcon(payment.method)}
                                     {getPaymentMethodLabel(payment.method)}
                                 </td>
-                                <td className="py-3 px-3 text-sm text-right font-medium text-foreground">
+                                <td className={`py-3 px-3 text-sm text-right font-medium text-foreground ${payment.status === 'void' ? 'line-through' : ''}`}>
                                     {formatCurrency(payment.amount)}
                                 </td>
                                 <td className="py-3 px-3 text-center">
@@ -145,8 +159,19 @@ export const PaymentList = ({
                                                 <Receipt size={12} /> Slip
                                             </button>
                                         )}
+                                        {onManage && payment.id && payment.status !== 'void' && !payment.cancelled && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onManage(payment)}
+                                                className="inline-flex items-center rounded-md border border-border px-1.5 py-0.5 text-muted-foreground hover:border-primary hover:text-primary print:hidden"
+                                                aria-label={`Manage payment ${payment.receiptNo}`}
+                                                title="Cheque cleared or bounced, or void this payment"
+                                            >
+                                                <MoreHorizontal size={14} />
+                                            </button>
+                                        )}
                                     </div>
-                                    {onConfirmPayment && payment.status !== 'paid' && payment.id && (
+                                    {onConfirmPayment && (payment.status === 'pending' || payment.status === 'overdue') && !payment.cancelled && payment.id && (
                                         <button
                                             type="button"
                                             disabled={confirmingId === payment.id}

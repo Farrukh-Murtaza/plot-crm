@@ -75,6 +75,10 @@ export const toPayment = (p: ApiPayment): Payment => ({
     method: p.method,
     notes: p.notes ?? undefined,
     cancelled: !!p.cancellationId,
+    voidReason: p.voidReason ?? undefined,
+    voidedBy: p.voidedBy ?? undefined,
+    bounced: p.bounced,
+    chequeClearedAt: day(p.chequeClearedAt),
 });
 
 const toFinancialData = (propertyId: string, f: ApiFinancials | null, s: ApiSummary): PropertyFinancialData | undefined =>
@@ -88,6 +92,7 @@ const toFinancialData = (propertyId: string, f: ApiFinancials | null, s: ApiSumm
               cornerCharges: num(f.cornerCharges),
               bookingDate: day(f.bookingDate),
               possessionDate: day(f.possessionDate),
+              priceIsAgreed: f.priceIsAgreed,
               totalPaid: num(s.totalPaid),
               pendingAmount: num(s.pendingAmount),
           }

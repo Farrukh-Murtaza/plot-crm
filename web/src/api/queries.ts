@@ -52,6 +52,7 @@ const useInvalidateBusinessData = () => {
             // Payments, sales, transfers and cancellations all post to the books.
             qc.invalidateQueries({ queryKey: ACCOUNTING_KEY }),
             qc.invalidateQueries({ queryKey: SOCIETY_KEY }),
+            qc.invalidateQueries({ queryKey: ['payments'] }),
         ]);
 };
 
@@ -125,6 +126,32 @@ export const useConfirmPayment = () => {
         onSuccess: invalidate,
     });
 };
+
+/** A received cheque cleared at the bank: moves it from Cheques in Hand to the bank. */
+export const useClearCheque = () => {
+    const invalidate = useInvalidateBusinessData();
+    return useMutation({
+        mutationFn: ({ id, date }: { id: string; date?: string }) => api.post<ApiPayment>(`/payments/${id}/clear`, { date }),
+        onSuccess: invalidate,
+    });
+};
+
+/** Void a payment (or mark a cheque bounced): the server reverses its ledger entries. */
+export const useVoidPayment = () => {
+    const invalidate = useInvalidateBusinessData();
+    return useMutation({
+        mutationFn: ({ id, ...body }: { id: string; reason: string; date?: string; bounced?: boolean }) => api.post<ApiPayment>(`/payments/${id}/void`, body),
+        onSuccess: invalidate,
+    });
+};
+
+export interface UnclearedCheque extends ApiPayment {
+    person: { id: string; name: string } | null;
+    property: { id: string; number: string; block: string };
+}
+
+export const useUnclearedCheques = (enabled = true) =>
+    useQuery({ queryKey: ['payments', 'uncleared-cheques'], queryFn: () => api.get<UnclearedCheque[]>('/payments/uncleared-cheques'), enabled });
 
 export const useAddNote = () => {
     const qc = useQueryClient();

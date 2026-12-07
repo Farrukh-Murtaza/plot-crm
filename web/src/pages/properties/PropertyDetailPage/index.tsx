@@ -38,6 +38,7 @@ import { PropertyActionModals } from './PropertyActionModals';
 import { SaleHistoryCard } from './SaleHistoryCard';
 import { DuesCard } from './DuesCard';
 import { SlipModal } from './PaymentSection/SlipModal';
+import { PaymentActionsModal } from './PaymentSection/PaymentActionsModal';
 import { formatAmount, monthName } from '../../../utils/accounting';
 import { usePlotDues } from '../../../api/society';
 
@@ -69,6 +70,7 @@ export const PropertyDetailPage = () => {
     const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
     const [openModal, setOpenModal] = useState<ModalKey | null>(null);
     const [slipPayment, setSlipPayment] = useState<Payment | null>(null);
+    const [managePayment, setManagePayment] = useState<Payment | null>(null);
     const [paymentInitial, setPaymentInitial] = useState<Partial<NewPayment> | undefined>(undefined);
 
     const mutations = {
@@ -212,6 +214,7 @@ export const PropertyDetailPage = () => {
                             confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
                             confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
                             onSlip={can('payments:read') ? setSlipPayment : undefined}
+                            onManage={can('payments:write') ? setManagePayment : undefined}
                         />
                     )}
 
@@ -266,6 +269,7 @@ export const PropertyDetailPage = () => {
                 </div>
             </div>
 
+            <PaymentActionsModal key={managePayment?.id ?? 'none'} payment={managePayment} onClose={() => setManagePayment(null)} />
             <SlipModal
                 key={slipPayment?.id ?? 'none'}
                 payment={slipPayment}

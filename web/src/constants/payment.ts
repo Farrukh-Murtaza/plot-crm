@@ -1,5 +1,5 @@
 
-export type PaymentStatus = 'paid' | 'pending' | 'overdue';
+export type PaymentStatus = 'paid' | 'pending' | 'overdue' | 'void';
 export type PaymentFilter = 'all' | PaymentStatus;
 
 export const PAYMENT_TYPES = [

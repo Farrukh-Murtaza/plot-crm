@@ -13,6 +13,7 @@ const FILTER_OPTIONS: { value: PaymentFilter; label: string }[] = [
     { value: 'paid', label: 'Paid' },
     { value: 'pending', label: 'Pending' },
     { value: 'overdue', label: 'Overdue' },
+    { value: 'void', label: 'Void' },
 ];
 
 export const PaymentFilters = ({ filter, onFilterChange, onAddPayment }: PaymentFiltersProps) => {

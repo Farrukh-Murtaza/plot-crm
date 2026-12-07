@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Select, TextField } from '../../components/ui';
@@ -28,16 +28,33 @@ const TYPE_OPTIONS = [
     { value: 'OPENING', label: 'Opening balances' },
 ];
 
+/** Opened from a ledger line's "Move": a voucher that moves that amount out of the account. */
+export interface ReclassifyState {
+    reclassify: { accountId: string; accountLabel: string; amount: string; side: 'debit' | 'credit'; entryNo: string; description: string };
+}
+
+const fromReclassify = (state: unknown) => {
+    const r = (state as ReclassifyState | null)?.reclassify;
+    if (!r) return null;
+    const amount = String(Number(r.amount));
+    // The original line was a debit on the account: credit it here, and debit the right account.
+    const out = { ...emptyLine(), accountId: r.accountId, memo: `Moved out of ${r.accountLabel}`, ...(r.side === 'debit' ? { credit: amount } : { debit: amount }) };
+    const into = { ...emptyLine(), memo: `From ${r.entryNo}`, ...(r.side === 'debit' ? { debit: amount } : { credit: amount }) };
+    return { lines: [into, out], description: `Reclassify ${r.entryNo}: ${r.description}`.slice(0, 200), reference: r.entryNo };
+};
+
 /** A manual journal voucher: any number of lines, debits must equal credits. */
 export const VoucherForm = () => {
     const navigate = useNavigate();
+    const location = useLocation();
+    const [preset] = useState(() => fromReclassify(location.state));
     const { data: accounts = [] } = useAccounts();
     const post = usePostVoucher();
     const [date, setDate] = useState(todayISO);
     const [sourceType, setSourceType] = useState<'MANUAL' | 'OPENING'>('MANUAL');
-    const [description, setDescription] = useState('');
-    const [reference, setReference] = useState('');
-    const [lines, setLines] = useState<Line[]>(() => [emptyLine(), emptyLine()]);
+    const [description, setDescription] = useState(preset?.description ?? '');
+    const [reference, setReference] = useState(preset?.reference ?? '');
+    const [lines, setLines] = useState<Line[]>(() => preset?.lines ?? [emptyLine(), emptyLine()]);
     const [error, setError] = useState<string | null>(null);
 
     const accountOptions = useMemo(

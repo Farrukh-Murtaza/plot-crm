@@ -122,10 +122,16 @@ export interface Payment {
     notes?: string;
     /** Belongs to a cancelled sale: kept for the record, no longer counts. */
     cancelled?: boolean;
+    /** Why it was voided, who did it, and whether a cheque bounced (status 'void'). */
+    voidReason?: string;
+    voidedBy?: string;
+    bounced?: boolean;
+    /** A cheque that has been cleared by the bank. */
+    chequeClearedAt?: string;
 }
 
 /** What AddPaymentForm collects; the page adds `id` and `propertyId`. */
-export type NewPayment = Omit<Payment, 'id' | 'propertyId' | 'cancelled'>;
+export type NewPayment = Omit<Payment, 'id' | 'propertyId' | 'cancelled' | 'voidReason' | 'voidedBy' | 'bounced' | 'chequeClearedAt'>;
 
 /* -------------------------------------------------------------------------- */
 /*                                 DOCUMENT                                   */
@@ -264,6 +270,7 @@ export interface PropertyFinancialData {
     cornerCharges?: number;
     bookingDate?: string;
     possessionDate?: string;
+    priceIsAgreed?: boolean;
 }
 
 

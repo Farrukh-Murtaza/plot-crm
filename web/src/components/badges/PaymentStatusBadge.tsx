@@ -9,6 +9,7 @@ const CONFIG: Record<PaymentStatus, { label: string; className: string }> = {
     paid: { label: 'Paid', className: 'bg-success/10 text-success' },
     pending: { label: 'Pending', className: 'bg-warning/10 text-warning' },
     overdue: { label: 'Overdue', className: 'bg-danger/10 text-danger' },
+    void: { label: 'Void', className: 'bg-muted text-muted-foreground line-through' },
 };
 
 export const PaymentStatusBadge: React.FC<PaymentStatusBadgeProps> = ({
