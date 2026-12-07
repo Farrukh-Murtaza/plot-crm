@@ -27,6 +27,9 @@ import { billsRouter, vendorsRouter } from './modules/society/expenses.routes.js
 import { duesRouter } from './modules/society/dues.routes.js';
 import { publicRouter } from './modules/website/public.routes.js';
 import { websiteRouter } from './modules/website/website.routes.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
+import { savedReportsRouter } from './modules/reports/savedReports.routes.js';
+import { auditTrail } from './middleware/audit.js';
 
 export function createApp() {
     const app = express();
@@ -37,6 +40,7 @@ export function createApp() {
     app.use(cors({ origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()), credentials: true }));
     app.use(express.json({ limit: '1mb' }));
     app.use(cookieParser());
+    app.use(auditTrail);
 
     // Public
     app.use('/api/health', healthRouter);
@@ -61,6 +65,8 @@ export function createApp() {
     app.use('/api/bills', billsRouter);
     app.use('/api/dues', duesRouter);
     app.use('/api/website', websiteRouter);
+    app.use('/api/audit-logs', auditRouter);
+    app.use('/api/saved-reports', savedReportsRouter);
     app.use('/api/reports', authenticate, requirePermission('reports:read'), reportsRouter);
 
     // Customer portal

@@ -3,12 +3,15 @@ import { idParam } from '../../lib/params.js';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { authenticate, requirePermission } from '../../middleware/auth.js';
+import { MISSING_DETAILS_WHERE, findDuplicates, mergeCustomers, missingFields } from './customerQuality.js';
+import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { PersonBody } from './person.schema.js';
 
 const ListQuery = z.object({
     q: z.string().trim().optional(), // name, CNIC or phone
     status: z.enum(['active', 'inactive']).optional(),
+    /** Only customers whose CNIC, phone, address… are placeholders from the import. */
+    missing: z.stringbool().optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
@@ -20,6 +23,8 @@ customersRouter.get('/', requirePermission('customers:read'), async (req, res) =
     const q = ListQuery.parse(req.query);
     const where = {
         status: q.status,
+        mergedIntoId: null,
+        ...(q.missing && MISSING_DETAILS_WHERE),
         ...(q.q && {
             OR: [
                 { name: { contains: q.q, mode: 'insensitive' as const } },
@@ -45,10 +50,22 @@ customersRouter.get('/', requirePermission('customers:read'), async (req, res) =
         total, page: q.page, pageSize: q.pageSize,
         items: items.map(({ ownerships, nomineeFor, ...p }) => ({
             ...p,
+            missing: missingFields(p),
             propertiesOwned: ownerships.map((o) => o.property),
             nomineeOn: nomineeFor.map((n) => n.property),
         })),
     });
+});
+
+/** Groups of customers that look like the same person (same phone or same name). */
+customersRouter.get('/duplicates', requirePermission('customers:read'), async (_req, res) => {
+    res.json(await findDuplicates());
+});
+
+/** Keeps :id and folds `fromId` into it: plots, payments and ledger balances move over. */
+customersRouter.post('/:id/merge', requirePermission('customers:write'), async (req, res) => {
+    const { fromId } = z.object({ fromId: z.string().min(1).max(64) }).parse(req.body);
+    res.json(await mergeCustomers(idParam(req), fromId, currentUser(req).id));
 });
 
 customersRouter.get('/:id', requirePermission('customers:read'), async (req, res) => {

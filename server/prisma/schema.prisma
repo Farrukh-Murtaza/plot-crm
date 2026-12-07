@@ -115,6 +115,7 @@ enum JournalSource {
   EXPENSE // vendor bill or expense, and paying it
   DEVELOPMENT // contractor bills, development work
   REVERSAL // reversal of another entry
+  MERGE // two customer records merged: balances moved to the one kept
 }
 
 enum JournalStatus {
@@ -153,6 +154,8 @@ model Person {
   occupation        String
   customOccupation  String?
   status            CustomerStatus @default(active)
+  /// Set when this record was a duplicate merged into another customer; it is then hidden.
+  mergedIntoId      String?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
@@ -848,4 +851,43 @@ model Enquiry {
 
   @@index([status, createdAt])
   @@map("enquiries")
+}
+
+/// Who changed what, and when. Written for every successful change made through the API.
+model AuditLog {
+  id       String   @id @default(cuid())
+  at       DateTime @default(now())
+  userId   String?
+  userName String
+  /// e.g. "create", "update", "delete", "void", "merge"
+  action   String
+  /// e.g. "customer", "property", "payment", "settings"
+  entity   String
+  entityId String?
+  /// One line for people: "Voided payment A-404".
+  summary  String
+  method   String
+  path     String
+  /// What was sent (passwords and files left out).
+  details  Json?
+
+  @@index([at])
+  @@index([entity, entityId])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+/// A report layout saved from the Reports page, shared by all staff.
+model SavedReport {
+  id          String   @id @default(cuid())
+  name        String
+  type        String
+  /// The report's filters (status, dates…), as the Reports page sends them.
+  config      Json
+  createdById String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("saved_reports")
 }
