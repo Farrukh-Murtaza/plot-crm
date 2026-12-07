@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { brandHtml, getBranding } from './modules/website/branding.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -69,10 +70,22 @@ export function createApp() {
     // sameSite=strict refresh cookie works and no CORS is needed.
     const webDist = env.WEB_DIST ?? path.resolve(process.cwd(), '../web/dist');
     if (existsSync(path.join(webDist, 'index.html'))) {
+        const indexHtml = readFileSync(path.join(webDist, 'index.html'), 'utf8');
+        const origin = (req: express.Request) => `${req.protocol}://${req.get('host')}`;
+
+        app.get('/robots.txt', (req, res) => {
+            res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin(req)}/sitemap.xml\n`);
+        });
+        app.get('/sitemap.xml', (req, res) => {
+            res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin(req)}/</loc></url></urlset>\n`);
+        });
         app.use('/assets', express.static(path.join(webDist, 'assets'), { immutable: true, maxAge: '1y' }));
         app.use(express.static(webDist, { index: false, maxAge: '1h' }));
-        // Client-side routes (/, /login, /properties/…) all load the app's index.html.
-        app.get(/^(?!\/api(\/|$)).*/, (_req, res) => res.sendFile(path.join(webDist, 'index.html')));
+        // Client-side routes (/, /login, /properties/…) all load the app's index.html,
+        // with the society's title, favicon and link-preview tags filled in.
+        app.get(/^(?!\/api(\/|$)).*/, async (req, res) => {
+            res.set('Cache-Control', 'no-cache').type('html').send(brandHtml(indexHtml, await getBranding(), origin(req)));
+        });
     }
 
     app.use(notFoundHandler);

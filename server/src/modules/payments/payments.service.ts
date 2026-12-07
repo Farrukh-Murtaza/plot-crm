@@ -8,6 +8,7 @@ import { summarize } from '../properties/properties.service.js';
 import { sendMail } from '../../lib/mailer.js';
 import { formatDate } from '../../lib/dates.js';
 import { renderSlip, slipFileName } from './slip.js';
+import { logoForPdf } from '../website/branding.js';
 
 export interface RecordPaymentInput {
     propertyId: string;
@@ -113,7 +114,7 @@ export async function getReceipt(paymentId: string) {
 /** The slip as a PDF, for staff (everything) or the customer (no internal fields). */
 export async function slipPdf(paymentId: string, forCustomer: boolean) {
     const receipt = await getReceipt(paymentId);
-    const pdf = await renderSlip(receipt, { forCustomer, companyFallback: 'Housing Society' });
+    const pdf = await renderSlip(receipt, { forCustomer, companyFallback: 'Housing Society', logo: await logoForPdf() });
     return { receipt, pdf, fileName: slipFileName(receipt) };
 }
 

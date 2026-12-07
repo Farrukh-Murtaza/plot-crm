@@ -24,7 +24,7 @@ export const slipFileName = (r: Receipt) => `Payment-slip-${r.payment.receiptNo.
  * the amount in figures and words, the plot account, and a signature line.
  * `forCustomer` leaves out internal details (voucher no., notes).
  */
-export function renderSlip(r: Receipt, opts: { forCustomer?: boolean; companyFallback: string }): Promise<Buffer> {
+export function renderSlip(r: Receipt, opts: { forCustomer?: boolean; companyFallback: string; logo?: Buffer | null }): Promise<Buffer> {
     const doc = new PDFDocument({ size: 'A5', margin: 36, info: { Title: `Payment slip ${r.payment.receiptNo}`, Author: r.company?.name ?? opts.companyFallback } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
@@ -39,12 +39,24 @@ export function renderSlip(r: Receipt, opts: { forCustomer?: boolean; companyFal
     const company = r.company?.name || opts.companyFallback;
     const grey = '#555555';
 
-    // Header
-    doc.font('Helvetica-Bold').fontSize(16).fillColor('#000').text(company, left, 36, { width: width * 0.6 });
+    // Header: logo (if any), company name and contact details on the left; slip no. and date on the right.
+    let textLeft = left;
+    let logoBottom = 0;
+    if (opts.logo) {
+        try {
+            doc.image(opts.logo, left, 34, { fit: [42, 42] });
+            textLeft = left + 50;
+            logoBottom = 34 + 42;
+        } catch {
+            /* unreadable image: leave it out */
+        }
+    }
+    const textWidth = width * 0.6 - (textLeft - left);
+    doc.font('Helvetica-Bold').fontSize(16).fillColor('#000').text(company, textLeft, 36, { width: textWidth });
     const contact = [r.company?.address, [r.company?.phone, r.company?.email].filter(Boolean).join(' · ')].filter(Boolean);
     doc.font('Helvetica').fontSize(8).fillColor(grey);
-    for (const line of contact) doc.text(line!, { width: width * 0.6 });
-    const headerBottom = doc.y;
+    for (const line of contact) doc.text(line!, textLeft, doc.y, { width: textWidth });
+    const headerBottom = Math.max(doc.y, logoBottom);
     doc.font('Helvetica-Bold').fontSize(11).fillColor('#000').text('PAYMENT SLIP', left, 38, { width, align: 'right' });
     doc.font('Helvetica').fontSize(9).text(p.receiptNo, { width, align: 'right' });
     doc.fillColor(grey).text(formatDate(p.date), { width, align: 'right' });

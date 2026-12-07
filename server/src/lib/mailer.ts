@@ -1,3 +1,4 @@
+import { prisma } from './prisma.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
@@ -34,7 +35,10 @@ const toEml = nodemailer.createTransport({ streamTransport: true, buffer: true, 
  * that's an error, so a slip is never silently "sent" nowhere.
  */
 export async function sendMail(mail: Mail): Promise<{ delivered: 'smtp' } | { delivered: 'outbox'; file: string }> {
-    const from = env.MAIL_FROM ?? env.SMTP_USER ?? 'Plot CRM <no-reply@localhost>';
+    // Without MAIL_FROM, send as the society's own name.
+    const name = (await prisma.settings.findUnique({ where: { id: 1 }, select: { siteTitle: true, companyName: true } }).catch(() => null));
+    const display = (name?.siteTitle || name?.companyName || 'Housing Society').replace(/["<>]/g, '');
+    const from = env.MAIL_FROM ?? (env.SMTP_USER ? `"${display}" <${env.SMTP_USER}>` : `"${display}" <no-reply@localhost>`);
     const message = { from, ...mail };
 
     if (smtp) {

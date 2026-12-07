@@ -10,6 +10,8 @@ import { prisma } from '../../lib/prisma.js';
 import { Decimal } from '../../lib/money.js';
 import { sendMail } from '../../lib/mailer.js';
 import { formatDateTime } from '../../lib/dates.js';
+import { notFound } from '../../lib/errors.js';
+import { ASSET_KINDS, getBranding, publicBranding, type AssetKind } from './branding.js';
 
 export const publicRouter = Router();
 
@@ -32,6 +34,8 @@ publicRouter.get('/site', async (_req, res) => {
     res.json({
         company: {
             name: settings?.companyName ?? '',
+            siteTitle: settings?.siteTitle || settings?.companyName || '',
+            tagline: settings?.tagline ?? '',
             phone: settings?.companyPhone ?? '',
             whatsapp: settings?.companyWhatsapp || settings?.companyPhone || '',
             email: settings?.companyEmail ?? '',
@@ -56,6 +60,29 @@ publicRouter.get('/site', async (_req, res) => {
         }),
         updatedAt: new Date(),
     });
+});
+
+/** Title, tagline, logo and favicon: read by every page (sign-in, admin tabs, website). */
+publicRouter.get('/branding', async (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.json(await publicBranding());
+});
+
+/** The logo / favicon image. URLs carry ?v=<last change>, so browsers may cache them for long. */
+publicRouter.get('/asset/:kind', async (req, res) => {
+    const kind = z.enum(ASSET_KINDS as [AssetKind, ...AssetKind[]]).safeParse(req.params.kind);
+    const asset = kind.success ? await prisma.siteAsset.findUnique({ where: { kind: kind.data } }) : null;
+    if (!asset) throw notFound('Image');
+    res.set({
+        'Content-Type': asset.mimeType,
+        'Content-Length': String(asset.data.length),
+        'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+        // An uploaded SVG can't run scripts even if opened directly.
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+    });
+    res.end(Buffer.from(asset.data));
 });
 
 /** Five enquiries per 15 minutes per address: enough for a family, not for a spam script. */

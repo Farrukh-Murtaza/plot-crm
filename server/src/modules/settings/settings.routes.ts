@@ -5,6 +5,7 @@ import { moneySchema } from '../../lib/money.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
 import { hasPermission } from '../../auth/permissions.js';
 import { AppError } from '../../lib/errors.js';
+import { forgetBranding } from '../website/branding.js';
 
 const percent = moneySchema.refine((v) => Number(v) <= 100, 'Must be 0–100 (%)');
 
@@ -48,5 +49,7 @@ settingsRouter.get('/', async (req, res) => {
 
 settingsRouter.put('/', requirePermission('settings:manage'), async (req, res) => {
     const body = SettingsBody.parse(req.body);
-    res.json(await prisma.settings.upsert({ where: { id: 1 }, update: body, create: { ...DEFAULTS, ...body } }));
+    const saved = await prisma.settings.upsert({ where: { id: 1 }, update: body, create: { ...DEFAULTS, ...body } });
+    forgetBranding(); // the tab title falls back to the company name
+    res.json(saved);
 });

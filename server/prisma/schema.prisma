@@ -535,9 +535,23 @@ model Settings {
   companyAddressUr       String          @default("")
   officeHours            String          @default("")
   officeHoursUr          String          @default("")
+  /// Browser-tab title and website name. Empty = the company name.
+  siteTitle              String          @default("")
+  /// One line about the society: website subtitle and link-preview text.
+  tagline                String          @default("")
   updatedAt              DateTime        @updatedAt
 
   @@map("settings")
+}
+
+/// Branding images (logo, favicon), kept apart from Settings so reading settings never loads them.
+model SiteAsset {
+  kind      String   @id // "logo" | "favicon"
+  mimeType  String
+  data      Bytes
+  updatedAt DateTime @updatedAt
+
+  @@map("site_assets")
 }
 
 /**
