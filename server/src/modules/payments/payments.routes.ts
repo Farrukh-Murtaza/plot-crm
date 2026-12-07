@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { dateSchema, moneySchema } from '../../lib/money.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
-import { confirmPayment, emailSlip, getReceipt, recordPayment, slipPdf } from './payments.service.js';
+import { clearCheque, confirmPayment, emailSlip, getReceipt, recordPayment, slipPdf, voidPayment } from './payments.service.js';
 
 export const PAYMENT_TYPES = ['installment', 'booking', 'full_payment', 'penalty', 'transfer_fee', 'maintenance', 'other'] as const;
 export const PAYMENT_METHODS = ['cash', 'bank_transfer', 'cheque', 'online'] as const;
@@ -48,6 +48,20 @@ propertyPaymentsRouter.post('/', requirePermission('payments:write'), async (req
 export const paymentsRouter = Router();
 paymentsRouter.use(authenticate);
 
+/** Cheques received but not yet cleared by the bank (still in Cheques in Hand). */
+paymentsRouter.get('/uncleared-cheques', requirePermission('payments:read'), async (_req, res) => {
+    res.json(
+        await prisma.payment.findMany({
+            where: { method: 'cheque', status: 'paid', chequeClearedAt: null, cancellationId: null, journalEntryId: { not: null } },
+            orderBy: { date: 'asc' },
+            include: {
+                person: { select: { id: true, name: true } },
+                property: { select: { id: true, number: true, block: true } },
+            },
+        }),
+    );
+});
+
 paymentsRouter.get('/:id/receipt', requirePermission('payments:read'), async (req, res) => {
     res.json(await getReceipt(idParam(req)));
 });
@@ -56,6 +70,23 @@ paymentsRouter.get('/:id/receipt', requirePermission('payments:read'), async (re
 paymentsRouter.post('/:id/confirm', requirePermission('payments:write'), async (req, res) => {
     const body = z.object({ date: dateSchema.optional(), method: z.enum(PAYMENT_METHODS).optional() }).parse(req.body ?? {});
     res.json(await confirmPayment(idParam(req), { ...body, userId: currentUser(req).id }));
+});
+
+/** A received cheque cleared: moves it from Cheques in Hand to the bank. */
+paymentsRouter.post('/:id/clear', requirePermission('payments:write'), async (req, res) => {
+    const body = z.object({ date: dateSchema.optional() }).parse(req.body ?? {});
+    res.json(await clearCheque(idParam(req), { ...body, userId: currentUser(req).id }));
+});
+
+/** Void a payment (wrong entry) or mark a cheque bounced: reverses it in the ledger. */
+paymentsRouter.post('/:id/void', requirePermission('payments:write'), async (req, res) => {
+    const body = z.object({
+        reason: z.string().trim().min(3, 'Give a short reason').max(300),
+        date: dateSchema.optional(),
+        bounced: z.boolean().optional(),
+    }).parse(req.body ?? {});
+    const user = currentUser(req);
+    res.json(await voidPayment(idParam(req), { ...body, userId: user.id, userName: user.name }));
 });
 
 /** The payment slip as a PDF. `?download=1` saves it instead of opening it. */

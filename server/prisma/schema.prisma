@@ -63,6 +63,7 @@ enum PaymentStatus {
   paid
   pending
   overdue
+  void // cancelled by staff (entered by mistake, or a bounced cheque); its ledger entry is reversed
 }
 
 enum PaymentMethod {
@@ -278,6 +279,8 @@ model PropertyFinancials {
   cornerCharges   Decimal   @default(0) @db.Decimal(14, 2)
   bookingDate     DateTime? @db.Date
   possessionDate  DateTime? @db.Date
+  /// The total was agreed as a lump sum (not rate × size); the rate is just total ÷ size.
+  priceIsAgreed   Boolean   @default(false)
   updatedAt       DateTime  @updatedAt
 
   @@map("property_financials")
@@ -322,6 +325,15 @@ model Payment {
   /// Set when the sale this payment belonged to was cancelled: no longer counts towards the plot's price.
   cancellationId String?
   cancellation   PropertyCancellation? @relation(fields: [cancellationId], references: [id])
+  /// Set with status `void`: when, why and by whom (name).
+  voidedAt       DateTime?
+  voidReason     String?
+  voidedBy       String?
+  /// The cheque was returned unpaid by the bank (a kind of void).
+  bounced        Boolean               @default(false)
+  /// A cheque received (Dr Cheques in Hand) was deposited and cleared: moved to the bank.
+  chequeClearedAt    DateTime?         @db.Date
+  chequeClearEntryId String?           @unique
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 

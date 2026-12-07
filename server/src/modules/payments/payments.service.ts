@@ -2,8 +2,8 @@ import type { PaymentMethod, PaymentStatus, PaymentType } from '../../generated/
 import { prisma, type Tx } from '../../lib/prisma.js';
 import { Decimal } from '../../lib/money.js';
 import { conflict, notFound, unprocessable } from '../../lib/errors.js';
-import { postJournalEntry } from '../journal/journal.service.js';
-import { paymentReceivedEntry } from '../posting/postingRules.js';
+import { formatEntryNo, postJournalEntry, reverseJournalEntry } from '../journal/journal.service.js';
+import { SYSTEM_ACCOUNTS, chequeClearedEntry, paymentReceivedEntry } from '../posting/postingRules.js';
 import { summarize } from '../properties/properties.service.js';
 import { sendMail } from '../../lib/mailer.js';
 import { formatDate } from '../../lib/dates.js';
@@ -64,6 +64,7 @@ export async function confirmPayment(paymentId: string, opts: { date?: Date; met
         const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { property: { select: { projectId: true } } } });
         if (!payment) throw notFound('Payment');
         if (payment.status === 'paid') throw conflict('This payment is already marked as paid');
+        if (payment.status === 'void') throw conflict('This payment is void');
         if (payment.cancellationId) throw conflict('This payment belongs to a cancelled sale and can no longer be confirmed');
         await tx.payment.update({
             where: { id: payment.id },
@@ -71,6 +72,84 @@ export async function confirmPayment(paymentId: string, opts: { date?: Date; met
         });
         return postPayment(tx, payment.id, payment.property.projectId, opts.userId);
     });
+}
+
+/** Today in Pakistan, as a date-only value. */
+const today = () => new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date())}T00:00:00.000Z`);
+
+/**
+ * A cheque received earlier (posted to Cheques in Hand) was deposited and
+ * cleared: moves it to the bank.
+ */
+export async function clearCheque(paymentId: string, opts: { date?: Date; userId: string }) {
+    return prisma.$transaction(async (tx) => {
+        const payment = await tx.payment.findUnique({
+            where: { id: paymentId },
+            include: { property: { select: { projectId: true } }, journalEntry: { include: { lines: { include: { account: { select: { code: true } } } } } } },
+        });
+        if (!payment) throw notFound('Payment');
+        if (payment.status !== 'paid' || !payment.journalEntry) throw conflict('Only a received (paid) cheque can be cleared');
+        if (payment.method !== 'cheque') throw conflict('This payment was not made by cheque');
+        if (payment.chequeClearedAt) throw conflict('This cheque has already been cleared');
+        const inHand = payment.journalEntry.lines.some((l) => l.account.code === SYSTEM_ACCOUNTS.CHEQUES_IN_HAND && l.debit.gt(0));
+        if (!inHand) throw conflict('This payment was posted straight to the bank, so there is nothing to clear');
+        const date = opts.date ?? today();
+        if (date < payment.date) throw unprocessable('The clearing date cannot be before the payment date');
+
+        const entry = await postJournalEntry(tx, {
+            ...chequeClearedEntry({
+                paymentId: payment.id, date, amount: payment.amount.toFixed(2), receiptNo: payment.receiptNo,
+                propertyId: payment.propertyId, personId: payment.personId, projectId: payment.property.projectId,
+            }),
+            createdBy: opts.userId,
+        });
+        return tx.payment.update({ where: { id: payment.id }, data: { chequeClearedAt: date, chequeClearEntryId: entry.id } });
+    });
+}
+
+/**
+ * Voids a payment entered by mistake, or a cheque the bank returned
+ * (`bounced`). Its ledger entries (and the cheque clearing, if any) are
+ * reversed, so the money no longer counts; the payment stays on file,
+ * marked void, for the record.
+ */
+export async function voidPayment(paymentId: string, opts: { reason: string; date?: Date; bounced?: boolean; userId: string; userName: string }) {
+    return prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "payments" WHERE "id" = ${paymentId} FOR UPDATE`;
+        const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { transfer: { select: { id: true } } } });
+        if (!payment) throw notFound('Payment');
+        if (payment.status === 'void') throw conflict('This payment is already void');
+        if (payment.cancellationId) throw conflict('This payment belongs to a cancelled sale; its money was settled in the cancellation');
+        if (payment.transfer) throw conflict('This is the fee of a plot transfer and cannot be voided on its own');
+        if (opts.bounced && payment.method !== 'cheque') throw unprocessable('Only a cheque can bounce; void it instead');
+        const date = opts.date ?? today();
+        const reason = opts.bounced ? `Cheque bounced: ${opts.reason}` : opts.reason;
+
+        for (const entryId of [payment.chequeClearEntryId, payment.journalEntryId]) {
+            if (!entryId) continue;
+            const entry = await tx.journalEntry.findUniqueOrThrow({ where: { id: entryId } });
+            if (entry.status === 'REVERSED') continue; // already undone by hand from Vouchers
+            if (date < entry.date) throw unprocessable(`The void date cannot be before ${formatEntryNo(entry.entryNo)} (${formatDate(entry.date)})`);
+            await reverseJournalEntry(tx, entryId, { date, reason: `Payment ${payment.receiptNo} void (${reason})`, createdBy: opts.userId, allowAutomatic: true });
+        }
+
+        const updated = await tx.payment.update({
+            where: { id: payment.id },
+            data: { status: 'void', voidedAt: new Date(), voidReason: reason, voidedBy: opts.userName, bounced: !!opts.bounced },
+        });
+        await reopenIfNotFullyPaid(tx, payment.propertyId);
+        return updated;
+    });
+}
+
+async function reopenIfNotFullyPaid(tx: Tx, propertyId: string) {
+    const p = await tx.property.findUniqueOrThrow({
+        where: { id: propertyId },
+        include: { financials: true, installmentPlan: true, payments: true },
+    });
+    if (p.status !== 'sold' || !p.financials) return;
+    const { pendingAmount } = summarize(p);
+    if (pendingAmount?.gt(0)) await tx.property.update({ where: { id: propertyId }, data: { status: 'reserved' } });
 }
 
 async function markSoldIfFullyPaid(tx: Tx, propertyId: string) {

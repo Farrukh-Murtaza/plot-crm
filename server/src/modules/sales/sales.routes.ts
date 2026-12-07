@@ -17,6 +17,8 @@ const TermsBody = z.object({
     planYears: z.number().int().min(0).max(30),
     planStartDate: dateSchema,
     possessionDate: dateSchema.nullable().optional(),
+    /** A lump-sum price; when given, ratePerMarla and the premiums are ignored. */
+    agreedTotal: moneySchema.nullable().optional(),
 });
 
 const ReceiptBody = z.object({

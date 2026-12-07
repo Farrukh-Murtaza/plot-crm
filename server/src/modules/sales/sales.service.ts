@@ -19,6 +19,8 @@ export interface SaleTermsInput {
     planYears: number; // 0 = no installment plan (full payment)
     planStartDate: Date;
     possessionDate?: Date | null;
+    /** A lump-sum price agreed with the buyer. When set, it is the total and the rate is shown as total ÷ size. */
+    agreedTotal?: string | null;
 }
 
 export interface ReceiptInput {
@@ -50,19 +52,22 @@ async function paidBalance(tx: Tx, propertyId: string, personId: string) {
     return (sums._sum.credit ?? ZERO).minus(sums._sum.debit ?? ZERO);
 }
 
-/** Saves price + plan. The server always computes the total itself. */
+/** Saves price + plan. The total is rate × size (+ premiums), or the agreed lump sum. */
 async function saveTerms(tx: Tx, property: { id: string; size: string; isCorner: boolean; isParkFace: boolean }, terms: SaleTermsInput, bookingDate?: Date) {
     const sizeMarla = new Decimal(property.size || 0);
     if (sizeMarla.lte(0)) throw unprocessable('This plot has no size; set its size (marla) before selling it');
 
-    const { totalAmount } = computePrice({
-        sizeMarla,
-        ratePerMarla: terms.ratePerMarla,
-        isCorner: property.isCorner,
-        cornerPercent: terms.cornerCharges,
-        isParkFace: property.isParkFace,
-        parkFacePercent: terms.parkFaceCharges,
-    });
+    const agreed = terms.agreedTotal ? new Decimal(terms.agreedTotal) : null;
+    const { totalAmount } = agreed
+        ? { totalAmount: agreed }
+        : computePrice({
+              sizeMarla,
+              ratePerMarla: terms.ratePerMarla,
+              isCorner: property.isCorner,
+              cornerPercent: terms.cornerCharges,
+              isParkFace: property.isParkFace,
+              parkFacePercent: terms.parkFaceCharges,
+          });
     const downPayment = new Decimal(terms.downPayment);
     if (totalAmount.lte(0)) throw unprocessable('Total price must be greater than zero');
     if (downPayment.gt(totalAmount)) throw unprocessable('Down payment cannot be more than the total price');
@@ -73,9 +78,10 @@ async function saveTerms(tx: Tx, property: { id: string; size: string; isCorner:
     }
 
     const financials = {
-        ratePerMarla: terms.ratePerMarla,
-        cornerCharges: terms.cornerCharges,
-        parkFaceCharges: terms.parkFaceCharges,
+        ratePerMarla: agreed ? agreed.dividedBy(sizeMarla).toDecimalPlaces(2) : terms.ratePerMarla,
+        cornerCharges: agreed ? '0' : terms.cornerCharges,
+        parkFaceCharges: agreed ? '0' : terms.parkFaceCharges,
+        priceIsAgreed: !!agreed,
         totalAmount,
         downPayment,
         possessionDate: terms.possessionDate,

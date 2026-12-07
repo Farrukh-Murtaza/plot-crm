@@ -110,6 +110,30 @@ export function paymentReceivedEntry(payment: {
     };
 }
 
+/** A cheque we were holding cleared: it moves from Cheques in Hand to the bank. */
+export function chequeClearedEntry(c: {
+    paymentId: string;
+    date: Date;
+    amount: string;
+    receiptNo: string;
+    propertyId: string;
+    personId: string | null;
+    projectId: string | null;
+}): JournalEntryInput {
+    const dims = { propertyId: c.propertyId, personId: c.personId, projectId: c.projectId };
+    return {
+        date: c.date,
+        description: `Cheque cleared: receipt ${c.receiptNo}`,
+        reference: c.receiptNo,
+        sourceType: 'PAYMENT',
+        sourceId: c.paymentId,
+        lines: [
+            { accountCode: SYSTEM_ACCOUNTS.BANK, debit: c.amount, ...dims },
+            { accountCode: SYSTEM_ACCOUNTS.CHEQUES_IN_HAND, credit: c.amount, ...dims },
+        ],
+    };
+}
+
 /** Where money paid out comes from (refunds, bills). A cheque we issue is drawn on the bank. */
 export const PAYOUT_ACCOUNT_BY_METHOD: Record<PaymentMethod, string> = {
     cash: SYSTEM_ACCOUNTS.CASH,

@@ -70,7 +70,8 @@ export function renderSlip(r: Receipt, opts: { forCustomer?: boolean; companyFal
         doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#000').text(text.toUpperCase(), left, y + 6, { width, align: 'center' });
         doc.y = y + 28;
     };
-    if (p.status !== 'paid') banner(`Not yet received: this payment is ${p.status}`);
+    if (p.status === 'void') banner(p.bounced ? 'VOID: this cheque bounced' : 'VOID: this payment was cancelled');
+    else if (p.status !== 'paid') banner(`Not yet received: this payment is ${p.status}`);
     if (p.cancellationId) banner('The booking this payment belonged to was cancelled');
 
     // Details
