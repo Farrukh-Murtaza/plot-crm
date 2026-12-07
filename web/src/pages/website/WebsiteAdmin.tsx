@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, Globe, MessageCircle, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, Globe, ImageUp, MessageCircle, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, TextField } from '../../components/ui';
 import {
-    useAmenitiesAdmin, useDeleteAmenity, useEnquiries, useReorderAmenities, useSaveAmenity, useSaveWebsiteSettings,
+    useAmenitiesAdmin, useBranding, useDeleteAmenity, useRemoveBrandAsset, useUploadBrandAsset, type BrandAsset, useEnquiries, useReorderAmenities, useSaveAmenity, useSaveWebsiteSettings,
     useUpdateEnquiry, useWebsiteSettings, type Amenity, type Enquiry, type EnquiryStatus, type WebsiteSettings,
 } from '../../api/website';
 import { errorMessage } from '../../api/client';
@@ -12,7 +12,7 @@ import { useAuth } from '../../auth/useAuth';
 import { AMENITY_ICONS, amenityIcon } from '../../constants/amenityIcons';
 import { formatCurrency, formatDateTime } from '../../utils/helper';
 
-type Tab = 'enquiries' | 'prices' | 'contact' | 'amenities';
+type Tab = 'enquiries' | 'branding' | 'prices' | 'contact' | 'amenities';
 
 /** Staff side of the public website: enquiries from the contact form, prices, contact details and amenities. */
 export const WebsiteAdmin = () => {
@@ -22,6 +22,7 @@ export const WebsiteAdmin = () => {
     const tabs: { id: Tab; label: string }[] = [
         ...(canEnquiries ? [{ id: 'enquiries' as const, label: 'Enquiries' }] : []),
         ...(canManage ? [
+            { id: 'branding' as const, label: 'Branding' },
             { id: 'prices' as const, label: 'Prices' },
             { id: 'contact' as const, label: 'Contact details' },
             { id: 'amenities' as const, label: 'Amenities' },
@@ -62,6 +63,7 @@ export const WebsiteAdmin = () => {
                 ))}
             </div>
             {tab === 'enquiries' && <Enquiries />}
+            {tab === 'branding' && <BrandingTab />}
             {tab === 'prices' && <Prices />}
             {tab === 'contact' && <ContactDetails />}
             {tab === 'amenities' && <Amenities />}
@@ -163,6 +165,110 @@ const EnquiryCard = ({ e }: { e: Enquiry }) => {
                 {e.status !== 'NEW' && <Button variant="ghost" onClick={() => update.mutate({ id: e.id, status: 'NEW' })}>Reopen</Button>}
             </div>
             {update.error && <p className="mt-2 text-sm text-danger">{errorMessage(update.error)}</p>}
+        </Card>
+    );
+};
+
+/* --------------------------------- branding --------------------------------- */
+
+const BrandingTab = () => {
+    const { data, isLoading } = useWebsiteSettings();
+    if (isLoading || !data) return <p className="text-muted-foreground">Loading…</p>;
+    return (
+        <div className="max-w-4xl space-y-6">
+            <BrandingForm s={data} />
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                <AssetCard
+                    kind="logo"
+                    title="Logo"
+                    hint="Square works best, at least 256 × 256. PNG, JPG, WebP or SVG, up to 512 KB. Shown on the menu, sign-in page, website and receipts (PDF slips need PNG or JPG)."
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                />
+                <AssetCard
+                    kind="favicon"
+                    title="Browser-tab icon"
+                    hint="The small icon in the browser tab. A square PNG (64 × 64 or larger), SVG or ICO. Without one, the default icon is used."
+                    accept="image/png,image/svg+xml,image/x-icon,.ico"
+                />
+            </div>
+        </div>
+    );
+};
+
+const BrandingForm = ({ s }: { s: WebsiteSettings }) => {
+    const save = useSaveWebsiteSettings();
+    const [siteTitle, setSiteTitle] = useState(s.siteTitle);
+    const [tagline, setTagline] = useState(s.tagline);
+    const [saved, setSaved] = useState(false);
+    const { data: brand } = useBranding();
+    const shown = siteTitle.trim() || brand?.companyName || 'Your society';
+    return (
+        <form
+            onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate({ siteTitle: siteTitle.trim(), tagline: tagline.trim() }, { onSuccess: () => setSaved(true) });
+            }}
+        >
+            <Card className="space-y-4 p-6">
+                <TextField
+                    label="Site title"
+                    value={siteTitle}
+                    maxLength={80}
+                    onChange={(e) => { setSiteTitle(e.target.value); setSaved(false); }}
+                    placeholder={brand?.companyName || 'e.g. Motorway City Samundri'}
+                    helperText="Shown in the browser tab, the menu, the sign-in page and the website. Empty uses the company name from Settings."
+                />
+                <TextField
+                    label="Tagline"
+                    value={tagline}
+                    maxLength={200}
+                    onChange={(e) => { setTagline(e.target.value); setSaved(false); }}
+                    placeholder="e.g. Residential plots on the Motorway, with easy installments"
+                    helperText="One sentence. Google and WhatsApp/Facebook link previews show it under the title."
+                />
+                <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                    <p className="text-xs text-muted-foreground">Browser tab preview</p>
+                    <p className="mt-1 truncate font-medium text-foreground">Payments · {shown}</p>
+                </div>
+                {save.error && <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>}
+                {saved && <p role="status" className="text-sm text-success">Saved.</p>}
+                <Button type="submit" loading={save.isPending}>Save title and tagline</Button>
+            </Card>
+        </form>
+    );
+};
+
+const AssetCard = ({ kind, title, hint, accept }: { kind: BrandAsset; title: string; hint: string; accept: string }) => {
+    const { data: brand } = useBranding();
+    const upload = useUploadBrandAsset();
+    const remove = useRemoveBrandAsset();
+    const input = useRef<HTMLInputElement>(null);
+    const [error, setError] = useState<string | null>(null);
+    const url = kind === 'logo' ? brand?.logoUrl : brand?.faviconUrl;
+
+    const onPick = (file: File | undefined) => {
+        if (input.current) input.current.value = '';
+        if (!file) return;
+        if (file.size > 512 * 1024) { setError('That image is over 512 KB. Please use a smaller one.'); return; }
+        setError(null);
+        upload.mutate({ kind, file }, { onError: (e) => setError(errorMessage(e)) });
+    };
+
+    return (
+        <Card className="flex flex-col gap-4 p-6">
+            <h3 className="font-semibold text-foreground">{title}</h3>
+            <div className="flex items-center gap-4">
+                <div className="flex size-20 shrink-0 items-center justify-center rounded-xl border border-dashed border-border bg-muted/40">
+                    {url ? <img src={url} alt={`Current ${title.toLowerCase()}`} className="max-h-16 max-w-16 object-contain" /> : <ImageUp size={28} className="text-muted-foreground" />}
+                </div>
+                <p className="text-sm text-muted-foreground">{hint}</p>
+            </div>
+            <input ref={input} type="file" accept={accept} className="hidden" onChange={(e) => onPick(e.target.files?.[0])} />
+            {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+            <div className="mt-auto flex flex-wrap gap-2">
+                <Button type="button" loading={upload.isPending} onClick={() => input.current?.click()}>{url ? 'Replace' : 'Upload'}</Button>
+                {url && <Button type="button" variant="ghost" loading={remove.isPending} onClick={() => remove.mutate(kind)}><Trash2 size={16} /> Remove</Button>}
+            </div>
         </Card>
     );
 };

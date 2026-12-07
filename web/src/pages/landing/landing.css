@@ -18,6 +18,7 @@
 .lp .hero{background:var(--green);color:#f1f6f2;padding-bottom:0}
 .lp nav.top{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
 .lp .logo{display:flex;align-items:center;gap:10px;font:800 19px var(--head);color:#fff;text-decoration:none;margin-inline-end:auto}
+.lp .logo img{width:34px;height:34px;border-radius:9px;object-fit:contain;background:#fff}
 .lp .logo i{width:34px;height:34px;border-radius:9px;background:var(--amber);display:grid;place-items:center;font:800 18px Manrope,sans-serif;font-style:normal;color:var(--amberInk)}
 .lp nav.top a.l{color:#cfe0d6;text-decoration:none;font-size:15px}.lp nav.top a.l:hover{color:#fff}
 .lp .lang{display:flex;border-radius:10px;box-shadow:inset 0 0 0 1.5px #ffffff55;overflow:hidden}

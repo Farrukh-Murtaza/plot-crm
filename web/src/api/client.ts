@@ -1,5 +1,5 @@
 /**
- * Fetch wrapper for the Plot CRM API.
+ * Fetch wrapper for the app's API.
  *
  * - The access token lives in memory only (never localStorage), so a script
  *   injected into the page can't read a long-lived credential.

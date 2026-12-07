@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { usePublicSite, useSubmitEnquiry, type EnquiryInput, type PublicPlot, type PublicSite } from '../../api/website';
+import { useBranding, usePublicSite, useSubmitEnquiry, type EnquiryInput, type PublicPlot, type PublicSite } from '../../api/website';
 import { ApiError, errorMessage } from '../../api/client';
 import { homePath, useAuth } from '../../auth/useAuth';
 import { amenityIcon } from '../../constants/amenityIcons';
@@ -58,13 +58,15 @@ export const LandingPage = () => {
 
     const plots = useMemo(() => new Map((site?.plots ?? []).map((p) => [p.number, p])), [site]);
     const company = site?.company;
+    const { data: brand } = useBranding();
+    const siteName = brand?.siteTitle || company?.siteTitle || company?.name || '';
 
     useEffect(() => {
         try { localStorage.setItem(LANG_KEY, lang); } catch { /* private mode */ }
     }, [lang]);
     useEffect(() => {
-        if (company?.name) document.title = company.name;
-    }, [company?.name]);
+        if (siteName) document.title = siteName;
+    }, [siteName]);
     useEffect(() => {
         if (!selected && !notice) return;
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setSelected(null); setNotice(null); } };
@@ -99,7 +101,10 @@ export const LandingPage = () => {
             <header className="hero band">
                 <div className="wrap">
                     <nav className="top" aria-label="Main">
-                        <a className="logo" href="#top"><i>{(company?.name || 'R').trim()[0]}</i><span>{company?.name}</span></a>
+                        <a className="logo" href="#top">
+                            {brand?.logoUrl ? <img src={brand.logoUrl} alt="" /> : <i>{(siteName || '•').trim()[0]}</i>}
+                            <span>{siteName}</span>
+                        </a>
                         <a className="l" href="#master-plan">{t.navPlots}</a>
                         <a className="l" href="#plots">{t.navSizes}</a>
                         <a className="l" href="#amenities">{t.navAmen}</a>
@@ -196,7 +201,7 @@ export const LandingPage = () => {
 
             <footer className="foot band">
                 <div className="wrap fRow">
-                    <span>© {new Date().getFullYear()} {company?.name}</span>
+                    <span>© {new Date().getFullYear()} {siteName}</span>
                     <a href="#master-plan">{t.navPlots}</a>
                     <a href="#contact">{t.navContact}</a>
                     <Link to={appLink}>{authStatus === 'signedIn' ? t.openApp : t.signIn}</Link>

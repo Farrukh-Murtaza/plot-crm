@@ -3,10 +3,12 @@ import { useNavigate } from "react-router-dom";
 
 import { Button } from "../components/ui/Button";
 import { useCompanyName } from "../api/website";
+import { usePageTitle } from "../components/brand/Brand";
 
 export const NotFound = () => {
     const navigate = useNavigate();
     const companyName = useCompanyName();
+    usePageTitle("Page not found");
 
     return (
         <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">

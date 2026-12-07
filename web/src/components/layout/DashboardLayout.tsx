@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Sidebar } from "./Sidebar";
 import { Header, type HeaderProps } from "./Header";
+import { usePageTitle } from "../brand/Brand";
 
 interface DashboardLayoutProps extends HeaderProps {
     children: ReactNode;
@@ -18,6 +19,7 @@ export const DashboardLayout = ({ children, hideSidebar, ...header }: DashboardL
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const drawerRef = useRef<HTMLDivElement>(null);
+    usePageTitle(header.title);
 
     // While the phone menu is open: Escape closes it, and focus moves into it.
     useEffect(() => {

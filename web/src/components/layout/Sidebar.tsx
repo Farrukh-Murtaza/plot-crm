@@ -6,7 +6,6 @@ import {
     CalendarRange,
     ChevronLeft,
     ChevronRight,
-    Home,
     FileSpreadsheet,
     Globe,
     HardHat,
@@ -22,7 +21,8 @@ import {
 } from "lucide-react";
 import { SidebarNavItem } from "./SidebarNavItem";
 import { useAuth } from "../../auth/useAuth";
-import { useSettings } from "../../data/settings";
+import { useCompanyName } from "../../api/website";
+import { BrandMark } from "../brand/Brand";
 import type { Permission } from "../../auth/AuthContext";
 
 interface SidebarProps {
@@ -93,7 +93,7 @@ export const Sidebar = ({
     onClose,
 }: SidebarProps) => {
     const { user, can, signOut } = useAuth();
-    const companyName = useSettings().companyName;
+    const companyName = useCompanyName();
     const allowed = (item: NavItem) => !item.permission || can(item.permission);
     const items = navigation.filter(allowed);
     const sections = [
@@ -133,20 +133,7 @@ export const Sidebar = ({
                 `}
             >
                 <div className="flex items-center gap-3 overflow-hidden">
-                    <div
-                        className="
-                            flex
-                            size-9
-                            shrink-0
-                            items-center
-                            justify-center
-                            rounded-lg
-                            bg-primary
-                            text-primary-foreground
-                        "
-                    >
-                        <Home size={20} />
-                    </div>
+                    <BrandMark size={36} />
 
                     {!collapsed && (
                         <span title={companyName}

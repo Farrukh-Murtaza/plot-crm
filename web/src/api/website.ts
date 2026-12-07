@@ -31,7 +31,7 @@ export interface PublicAmenity {
 }
 
 export interface PublicSite {
-    company: { name: string; phone: string; whatsapp: string; email: string; address: string; addressUr: string; hours: string; hoursUr: string };
+    company: { name: string; siteTitle: string; tagline: string; phone: string; whatsapp: string; email: string; address: string; addressUr: string; hours: string; hoursUr: string };
     pricing: { ratePerMarla: Money; cornerPremium: Money; parkFacePremium: Money };
     amenities: PublicAmenity[];
     plots: PublicPlot[];
@@ -76,6 +76,8 @@ export interface WebsiteSettings {
     companyAddressUr: string;
     officeHours: string;
     officeHoursUr: string;
+    siteTitle: string;
+    tagline: string;
 }
 
 export interface Amenity extends PublicAmenity {
@@ -104,7 +106,11 @@ const STAFF_KEY = ['website'] as const;
 
 const useInvalidate = () => {
     const qc = useQueryClient();
-    return () => Promise.all([qc.invalidateQueries({ queryKey: STAFF_KEY }), qc.invalidateQueries({ queryKey: PUBLIC_KEY })]);
+    return () => Promise.all([
+        qc.invalidateQueries({ queryKey: STAFF_KEY }),
+        qc.invalidateQueries({ queryKey: PUBLIC_KEY }),
+        qc.invalidateQueries({ queryKey: BRANDING_KEY }),
+    ]);
 };
 
 export const useWebsiteSettings = (enabled = true) =>
@@ -157,12 +163,44 @@ export const useUpdateEnquiry = () => {
     });
 };
 
+/* --------------------------------- branding --------------------------------- */
+
+export interface Branding {
+    /** Browser-tab title and the name shown in headers (falls back to the company name). */
+    siteTitle: string;
+    companyName: string;
+    tagline: string;
+    logoUrl: string | null;
+    faviconUrl: string | null;
+}
+
+const BRANDING_KEY = ['branding'] as const;
+
+/** Title, tagline, logo and favicon: public, so the sign-in page and 404 can show them too. */
+export const useBranding = () =>
+    useQuery({ queryKey: BRANDING_KEY, queryFn: () => api.get<Branding>('/public/branding'), staleTime: 5 * 60_000 });
+
+export type BrandAsset = 'logo' | 'favicon';
+
+export const useUploadBrandAsset = () => {
+    const invalidate = useInvalidate();
+    return useMutation({
+        mutationFn: ({ kind, file }: { kind: BrandAsset; file: File }) => api.upload<Branding>(`/website/assets/${kind}`, file),
+        onSuccess: invalidate,
+    });
+};
+
+export const useRemoveBrandAsset = () => {
+    const invalidate = useInvalidate();
+    return useMutation({ mutationFn: (kind: BrandAsset) => api.delete(`/website/assets/${kind}`), onSuccess: invalidate });
+};
+
 /**
- * The company's name for pages anyone can see (sign-in, 404): from the public
- * website data, else this browser's copy of the settings.
+ * The society's name for any page (sign-in, 404, menus): the site title, else
+ * the company name, else this browser's copy of the settings.
  */
 export const useCompanyName = () => {
-    const { data } = useQuery({ queryKey: PUBLIC_KEY, queryFn: () => api.get<PublicSite>('/public/site'), staleTime: 5 * 60_000 });
+    const { data } = useBranding();
     const local = useSettings().companyName;
-    return data?.company.name || local;
+    return data?.siteTitle || data?.companyName || local;
 };

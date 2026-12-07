@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import type { InstallmentType } from '../utils/installments';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-    companyName: 'Royal Estates',
+    companyName: '',
     companyPhone: '',
     companyEmail: '',
     companyAddress: '',
@@ -18,7 +18,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     duesDueDay: 10,
 };
 
-export const settingsStore = createStore<AppSettings>('royal-estates:v1:settings', () => DEFAULT_SETTINGS);
+// The copy used to live under an older name; it is reloaded from the server at sign-in.
+try { localStorage.removeItem('royal-estates:v1:settings'); } catch { /* storage blocked */ }
+
+export const settingsStore = createStore<AppSettings>('plot-crm:v1:settings', () => DEFAULT_SETTINGS);
 
 // merge over the defaults so settings added later never read as undefined
 export const useSettings = (): AppSettings => ({ ...DEFAULT_SETTINGS, ...useStore(settingsStore) });
@@ -77,4 +80,8 @@ export const saveSettings = async (settings: AppSettings) => {
     settingsStore.set(fromApi(saved));
 };
 
-export const resetSettings = () => saveSettings(DEFAULT_SETTINGS);
+/** Puts the defaults back but keeps the company's own name and contact details. */
+export const resetSettings = () => {
+    const { companyName, companyPhone, companyEmail, companyAddress } = getSettings();
+    return saveSettings({ ...DEFAULT_SETTINGS, companyName, companyPhone, companyEmail, companyAddress });
+};

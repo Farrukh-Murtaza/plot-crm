@@ -1,3 +1,4 @@
+import { BrandMark, usePageTitle } from '../components/brand/Brand';
 import React, { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
@@ -23,6 +24,7 @@ const Login: React.FC = () => {
     const location = useLocation();
     const { status, user, signIn } = useAuth();
     const companyName = useCompanyName();
+    usePageTitle('Sign in');
     const [formData, setFormData] = useState<LoginFormData>({
         email: '',
         password: '',
@@ -75,24 +77,7 @@ const Login: React.FC = () => {
 
                 <div className="mb-8 text-center">
 
-                    <div
-                        className="
-                            relative
-                            mx-auto
-                            mb-4
-                            flex
-                            h-20
-                            w-20
-                            items-center
-                            justify-center
-                            rounded-2xl
-                            bg-primary
-                            text-primary-foreground
-                            shadow-lg
-                        "
-                    >
-                        <Building2 size={38} />
-                    </div>
+                    <BrandMark size={80} icon={Building2} className="mx-auto mb-4 rounded-2xl shadow-lg" />
 
                     <h1
                         className="

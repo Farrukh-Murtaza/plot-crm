@@ -31,6 +31,7 @@ import ProjectDetail from './pages/society/ProjectDetail';
 import Expenses from './pages/society/Expenses';
 import MonthlyDues from './pages/society/MonthlyDues';
 import { RequireAuth } from './auth/RequireAuth';
+import { BrandHead } from './components/brand/Brand';
 
 /**
  * Each private route names the permission it needs. The menu hides what a
@@ -40,6 +41,7 @@ import { RequireAuth } from './auth/RequireAuth';
 function App() {
   return (
     <Router>
+      <BrandHead />
       <Routes>
         {/* Public */}
         <Route path="/" element={<LandingPage />} />

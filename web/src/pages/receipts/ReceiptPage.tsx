@@ -1,3 +1,4 @@
+import { PrintLogo } from '../../components/brand/Brand';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ArrowLeft, Download, Printer } from 'lucide-react';
@@ -69,6 +70,7 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
             <article className="mx-auto max-w-2xl bg-white p-8 text-sm text-neutral-900 shadow-sm print:max-w-none print:p-0 print:shadow-none">
                 <header className="flex items-start justify-between border-b-2 border-neutral-900 pb-4">
                     <div>
+                        <PrintLogo />
                         <h1 className="text-2xl font-bold">{company.name}</h1>
                         {company.address && <p className="text-neutral-600">{company.address}</p>}
                         <p className="text-neutral-600">{[company.phone, company.email].filter(Boolean).join(' · ')}</p>
