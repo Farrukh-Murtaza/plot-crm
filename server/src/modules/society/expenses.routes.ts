@@ -172,47 +172,74 @@ billsRouter.get('/:id', requirePermission('accounts:read'), async (req, res) => 
     res.json(withBalance(bill));
 });
 
-billsRouter.post('/', requirePermission('expenses:write'), async (req, res) => {
-    const body = BillBody.parse(req.body);
+type BillBodyT = z.infer<typeof BillBody>;
+
+/** Record one bill / expense and post it to the books, inside the caller's transaction. */
+async function createBill(tx: Prisma.TransactionClient, body: BillBodyT, userId: string) {
     const amount = new Decimal(body.amount);
     if (amount.lte(0)) throw unprocessable('The amount must be more than zero');
     if (!body.vendorId && !body.payNow) throw unprocessable('Choose the vendor this is owed to, or mark it as paid now');
 
-    const account = await prisma.account.findUnique({ where: { id: body.accountId } });
+    const account = await tx.account.findUnique({ where: { id: body.accountId } });
     if (!account || account.isGroup || !account.isActive) throw unprocessable('Choose an active expense or asset account');
     if (!['EXPENSE', 'ASSET'].includes(account.type)) throw unprocessable('Expenses go to an expense account, or an asset account for capital work');
     // Cash & bank (11xx) and customer receivables (1210–1230) are where money sits, not what it was spent on.
     if (account.code.startsWith('11') || ['1210', '1220', '1230'].includes(account.code)) {
         throw unprocessable('Choose what the money was spent on, not where it was paid from');
     }
-    if (body.vendorId && !(await prisma.vendor.findUnique({ where: { id: body.vendorId } }))) throw notFound('Vendor');
-    if (body.projectId && !(await prisma.project.findUnique({ where: { id: body.projectId } }))) throw notFound('Project');
+    if (body.vendorId && !(await tx.vendor.findUnique({ where: { id: body.vendorId } }))) throw notFound('Vendor');
+    if (body.projectId && !(await tx.project.findUnique({ where: { id: body.projectId } }))) throw notFound('Project');
 
+    const created = await tx.bill.create({
+        data: {
+            date: body.date, billNo: body.billNo || null, description: body.description, amount,
+            vendorId: body.vendorId ?? null, projectId: body.projectId ?? null, accountId: account.id, createdById: userId,
+        },
+    });
+    const entry = await postJournalEntry(tx, {
+        ...billEntry({
+            billId: created.id, date: body.date, amount: amount.toFixed(2), accountId: account.id, projectId: created.projectId,
+            description: body.description, billNo: created.billNo, paidNowBy: body.payNow?.method ?? null, vendorId: created.vendorId,
+        }),
+        createdBy: userId,
+    });
+    await tx.bill.update({ where: { id: created.id }, data: { journalEntryId: entry.id } });
+    if (body.payNow) {
+        // The bill's own entry already moved the money; this just records that it's settled.
+        await tx.billPayment.create({
+            data: { billId: created.id, date: body.date, amount, method: body.payNow.method, reference: body.payNow.reference || null, createdById: userId },
+        });
+    }
+    return { id: created.id, entryNo: entry.entryNo, journalEntryId: entry.id };
+}
+
+billsRouter.post('/', requirePermission('expenses:write'), async (req, res) => {
+    const body = BillBody.parse(req.body);
     const userId = currentUser(req).id;
     const bill = await prisma.$transaction(async (tx) => {
-        const created = await tx.bill.create({
-            data: {
-                date: body.date, billNo: body.billNo || null, description: body.description, amount,
-                vendorId: body.vendorId ?? null, projectId: body.projectId ?? null, accountId: account.id, createdById: userId,
-            },
-        });
-        const entry = await postJournalEntry(tx, {
-            ...billEntry({
-                billId: created.id, date: body.date, amount: amount.toFixed(2), accountId: account.id, projectId: created.projectId,
-                description: body.description, billNo: created.billNo, paidNowBy: body.payNow?.method ?? null, vendorId: created.vendorId,
-            }),
-            createdBy: userId,
-        });
-        await tx.bill.update({ where: { id: created.id }, data: { journalEntryId: entry.id } });
-        if (body.payNow) {
-            // The bill's own entry already moved the money; this just records that it's settled.
-            await tx.billPayment.create({
-                data: { billId: created.id, date: body.date, amount, method: body.payNow.method, reference: body.payNow.reference || null, createdById: userId },
-            });
-        }
-        return tx.bill.findUniqueOrThrow({ where: { id: created.id }, include: billInclude });
+        const { id } = await createBill(tx, body, userId);
+        return tx.bill.findUniqueOrThrow({ where: { id }, include: billInclude });
     });
     res.status(201).json(withBalance(bill));
+});
+
+/** Many expenses at once (one row each, as in the cash book): all saved, or none. */
+billsRouter.post('/bulk', requirePermission('expenses:write'), async (req, res) => {
+    const { rows } = z.object({ rows: z.array(BillBody).min(1).max(300) }).parse(req.body);
+    const userId = currentUser(req).id;
+    const recorded = await prisma.$transaction(async (tx) => {
+        const out: { row: number; id: string; entryNo: number; journalEntryId: string }[] = [];
+        for (const [i, row] of rows.entries()) {
+            try {
+                out.push({ row: i + 1, ...(await createBill(tx, row, userId)) });
+            } catch (err) {
+                if (err instanceof Error) throw unprocessable(`Row ${i + 1}: ${err.message.replace(/^Line \d+: /, '')}`);
+                throw err;
+            }
+        }
+        return out;
+    }, { timeout: 60_000 });
+    res.status(201).json({ recorded });
 });
 
 /** Pay all or part of a bill recorded on credit. */
