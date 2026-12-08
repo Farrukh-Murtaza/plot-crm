@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Pencil, Plus, Receipt, Search } from 'lucide-react';
+import { useDeferredValue, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Receipt, Rows3, Search } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
 import {
@@ -23,6 +23,7 @@ export const Expenses = () => {
     const [search, setSearch] = useSearchParams();
     const tab: Tab = search.get('tab') === 'vendors' ? 'vendors' : 'bills';
     const setTab = (t: Tab) => setSearch((s) => { const n = new URLSearchParams(s); if (t === 'bills') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
+    const navigate = useNavigate();
     const [recording, setRecording] = useState(false);
     const record = useRecordBill();
 
@@ -44,9 +45,14 @@ export const Expenses = () => {
                     ))}
                 </div>
                 {canWrite && tab === 'bills' && (
-                    <Button className="flex items-center gap-2" onClick={() => setRecording(true)}>
-                        <Plus size={18} /> Record Expense
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="secondary" className="flex items-center gap-2" onClick={() => navigate('/expenses/bulk')}>
+                            <Rows3 size={18} /> Bulk Entry
+                        </Button>
+                        <Button className="flex items-center gap-2" onClick={() => setRecording(true)}>
+                            <Plus size={18} /> Record Expense
+                        </Button>
+                    </div>
                 )}
             </div>
 
@@ -155,16 +161,67 @@ const BillsTab = ({ canWrite }: { canWrite: boolean }) => {
     );
 };
 
+type VendorShow = 'all' | 'owed' | 'paid' | 'none';
+type VendorStatus = 'active' | 'inactive' | 'all';
+
+const VENDOR_SHOW = [
+    { value: 'all', label: 'All vendors' },
+    { value: 'owed', label: 'We owe them money' },
+    { value: 'paid', label: 'Have payments booked' },
+    { value: 'none', label: 'Nothing booked yet' },
+];
+const VENDOR_STATUS = [
+    { value: 'all', label: 'Any status' },
+    { value: 'active', label: 'Active only' },
+    { value: 'inactive', label: 'Inactive only' },
+];
+
 const VendorsTab = ({ canWrite }: { canWrite: boolean }) => {
-    const { data: vendors = [], isLoading, error } = useVendors();
+    const { data: allVendors = [], isLoading, error } = useVendors();
     const [editing, setEditing] = useState<Vendor | 'new' | null>(null);
+    const [q, setQ] = useState('');
+    const query = useDeferredValue(q.trim().toLowerCase());
+    const [category, setCategory] = useState('');
+    const [show, setShow] = useState<VendorShow>('all');
+    const [status, setStatus] = useState<VendorStatus>('all');
+
+    const categories = useMemo(
+        () => [...new Set(allVendors.map((v) => v.category?.trim()).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b)),
+        [allVendors],
+    );
+    const vendors = useMemo(() => {
+        const words = query.split(/\s+/).filter(Boolean);
+        return allVendors.filter((v) => {
+            if (status === 'active' && !v.isActive) return false;
+            if (status === 'inactive' && v.isActive) return false;
+            if (category && (v.category?.trim() ?? '') !== category) return false;
+            if (show === 'owed' && !(Number(v.outstanding) > 0)) return false;
+            if (show === 'paid' && !(Number(v.booked) > 0)) return false;
+            if (show === 'none' && (Number(v.booked) > 0 || v.billCount > 0)) return false;
+            if (!words.length) return true;
+            const text = [v.name, v.phone, v.cnicNtn, v.category, v.address, v.notes].filter(Boolean).join(' ').toLowerCase();
+            const digits = text.replace(/\D/g, '');
+            // Every word must match; numbers also match phone / CNIC typed without dashes.
+            return words.every((w) => text.includes(w) || (/^[\d-]+$/.test(w) && digits.includes(w.replace(/\D/g, ''))));
+        });
+    }, [allVendors, query, category, show, status]);
     const owed = vendors.reduce((s, v) => s + Number(v.outstanding), 0);
+    const filtered = vendors.length !== allVendors.length;
+    const clear = () => { setQ(''); setCategory(''); setShow('all'); setStatus('all'); };
 
     return (
         <>
-            <div className="mb-4 flex items-center justify-between gap-4">
+            <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_12rem_13rem_12rem]">
+                <TextField icon={Search} placeholder="Search name, phone, CNIC/NTN, category…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vendors" />
+                <Select value={category} onChange={(e) => setCategory(e.target.value)} options={categories.map((c) => ({ value: c, label: c }))} placeholder="All categories" aria-label="Category" />
+                <Select value={show} onChange={(e) => setShow(e.target.value as VendorShow)} options={VENDOR_SHOW} placeholder="" aria-label="Show" />
+                <Select value={status} onChange={(e) => setStatus(e.target.value as VendorStatus)} options={VENDOR_STATUS} placeholder="" aria-label="Status" />
+            </div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
                 <p className="text-sm text-muted-foreground">
-                    {vendors.length} vendor{vendors.length === 1 ? '' : 's'} · owed in total <span className="font-medium text-danger">{formatAmount(owed)}</span>
+                    {filtered ? `${vendors.length} of ${allVendors.length}` : vendors.length} vendor{allVendors.length === 1 ? '' : 's'} · owed {filtered ? 'to these' : 'in total'}{' '}
+                    <span className="font-medium text-danger">{formatAmount(owed)}</span>
+                    {filtered && <button type="button" onClick={clear} className="ml-3 text-primary hover:underline">Clear filters</button>}
                 </p>
                 {canWrite && (
                     <Button variant="secondary" className="flex items-center gap-2" onClick={() => setEditing('new')}>
@@ -218,7 +275,9 @@ const VendorsTab = ({ canWrite }: { canWrite: boolean }) => {
                                 </tr>
                             ))}
                             {!isLoading && vendors.length === 0 && (
-                                <tr><td colSpan={8} className="py-8 text-center text-muted-foreground">No vendors yet. Add the contractors and suppliers you buy from.</td></tr>
+                                <tr><td colSpan={8} className="py-8 text-center text-muted-foreground">
+                                    {allVendors.length ? 'No vendor matches these filters.' : 'No vendors yet. Add the contractors and suppliers you buy from.'}
+                                </td></tr>
                             )}
                         </tbody>
                     </table>
