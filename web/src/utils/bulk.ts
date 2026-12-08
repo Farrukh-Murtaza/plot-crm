@@ -107,3 +107,20 @@ export const guessOption = (text: string, options: MatchOption[]): string | null
     }
     return best?.value ?? null;
 };
+
+/** True when the text is exactly an option's label or one of its keys (any case / spacing). */
+export const isExactOption = (text: string, options: MatchOption[]) => {
+    const t = norm(text);
+    return !!t && options.some((o) => norm(o.label) === t || o.keys?.some((k) => norm(k) === t));
+};
+
+/** "05 Dec 2026", `daysAgo` days before today: the date style used in the sample sheets. */
+export const sampleDate = (daysAgo: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+/** The first item whose name fits the first pattern that fits any; else the fallback. For sample rows. */
+export const pickByName = <T extends { name: string }>(items: T[], patterns: RegExp[], fallback?: T): T | undefined =>
+    patterns.map((re) => items.find((x) => re.test(x.name))).find(Boolean) ?? fallback ?? items[0];

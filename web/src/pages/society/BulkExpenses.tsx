@@ -9,7 +9,7 @@ import { errorMessage } from '../../api/client';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../constants/payment';
 import { todayISO } from '../../utils/helper';
 import { entryNo, formatAmount } from '../../utils/accounting';
-import { guessOption, isMoney, matchOption, parseAmount, parseBillNo, parseDate, parseTsv, type MatchOption } from '../../utils/bulk';
+import { guessOption, isMoney, matchOption, parseAmount, parseBillNo, parseDate, parseTsv, pickByName, sampleDate, type MatchOption } from '../../utils/bulk';
 import { downloadWorkbook } from '../../utils/xlsx';
 import { isSpendAccount } from '../../utils/expenses';
 
@@ -178,17 +178,13 @@ export const BulkExpenses = () => {
         const spend = accounts.filter(isSpendAccount);
         // Pick heads by what they're called, so the examples fit this office's chart of accounts.
         const head = (...names: RegExp[]) => {
-            const a = names.map((re) => spend.find((x) => re.test(x.name))).find(Boolean) ?? spend.find((x) => x.type === 'EXPENSE') ?? spend[0];
+            const a = pickByName(spend, names, spend.find((x) => x.type === 'EXPENSE'));
             return a ? `${a.code} ${a.name}` : '';
         };
         const active = vendors.filter((v) => v.isActive);
         const vendor = (i: number) => active[i % Math.max(active.length, 1)]?.name ?? '';
         const project = projects[0]?.name ?? '';
-        const day = (offset: number) => {
-            const d = new Date();
-            d.setDate(d.getDate() - offset);
-            return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-        };
+        const day = sampleDate;
         downloadWorkbook('bulk-expenses-sample', [
             {
                 name: 'Expenses',

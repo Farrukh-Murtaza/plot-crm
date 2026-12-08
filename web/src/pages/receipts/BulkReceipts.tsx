@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle, ClipboardPaste, HandCoins, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle, ClipboardPaste, FileSpreadsheet, HandCoins, Plus, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, Textarea, TextField } from '../../components/ui';
 import { usePropertyList, useRecordBulkPayments } from '../../api/queries';
@@ -9,7 +9,8 @@ import { getSettings } from '../../data/settings';
 import { PAYMENT_METHODS, PAYMENT_TYPES } from '../../constants/payment';
 import { newReceiptNo, todayISO } from '../../utils/helper';
 import { formatAmount } from '../../utils/accounting';
-import { isMoney, matchOption, parseAmount, parseDate, parseTsv, type MatchOption } from '../../utils/bulk';
+import { isMoney, matchOption, parseAmount, parseDate, parseTsv, sampleDate, type MatchOption } from '../../utils/bulk';
+import { downloadWorkbook } from '../../utils/xlsx';
 
 interface Row {
     key: number;
@@ -26,6 +27,15 @@ let nextKey = 1;
 const blank = (date: string, method = 'cash'): Row => ({
     key: nextKey++, date, propertyId: '', type: 'installment', method, receiptNo: '', amount: '', notes: '',
 });
+
+/** A cell that is only a payment type: "Installment", "Booking Fee", "Down payment", "Dues"… */
+const TYPE_WORDS: Record<string, string> = {
+    ...Object.fromEntries(PAYMENT_TYPES.flatMap((t) => [[t.label.toLowerCase(), t.value], [t.value.replace(/_/g, ' '), t.value]])),
+    instalment: 'installment', inst: 'installment', qist: 'installment', booking: 'booking', 'down payment': 'booking', downpayment: 'booking',
+    'full payment': 'full_payment', full: 'full_payment', fine: 'penalty', 'late fee': 'penalty', dues: 'maintenance',
+    'monthly dues': 'maintenance', maintenance: 'maintenance', other: 'other',
+};
+const typeOf = (cell: string) => TYPE_WORDS[cell.toLowerCase().replace(/\s+/g, ' ').trim()] ?? null;
 
 const METHOD_WORDS: [RegExp, string][] = [[/cheque|chq|check/i, 'cheque'], [/online|easypaisa|jazz/i, 'online'], [/bank|transfer|ibft/i, 'bank_transfer'], [/^cash$/i, 'cash']];
 
@@ -82,6 +92,8 @@ export const BulkReceipts = () => {
             const row = blank(todayISO());
             const leftover: string[] = [];
             let dated = false;
+            let typed = false;
+            let methodSet = false;
             for (const cell of cells) {
                 if (!cell) continue;
                 const date = !dated && parseDate(cell);
@@ -92,10 +104,15 @@ export const BulkReceipts = () => {
                 if (plot) { row.propertyId = plot; continue; }
                 const amount = !row.amount && /^[\d,.\s]+$|^rs/i.test(cell) && parseAmount(cell);
                 if (amount) { row.amount = amount; continue; }
+                const type = !typed && typeOf(cell);
+                if (type) { row.type = type; typed = true; continue; }
                 const method = METHOD_WORDS.find(([re]) => re.test(cell));
-                if (method && cell.length < 20) { row.method = method[1]; if (/\d/.test(cell)) leftover.push(cell); continue; }
-                const owner = !row.propertyId && matchOption(cell, ownerOptions);
-                if (owner) { row.propertyId = owner; continue; }
+                // Only the first method word sets the method; "Easypaisa" after "Online" is a note.
+                if (method && cell.length < 20 && !methodSet) { row.method = method[1]; methodSet = true; if (/\d/.test(cell)) leftover.push(cell); continue; }
+                const owner = matchOption(cell, ownerOptions);
+                if (owner && !row.propertyId) { row.propertyId = owner; continue; }
+                // The owner's name next to the plot number: already known, not a note.
+                if (owner && plotById.get(row.propertyId)?.owner?.name.toLowerCase() === cell.toLowerCase()) continue;
                 if (!row.receiptNo && /^[a-z]{0,4}-?\d[\d-]{2,}$/i.test(cell)) { row.receiptNo = cell; continue; }
                 leftover.push(cell);
             }
@@ -107,6 +124,42 @@ export const BulkReceipts = () => {
         setPasteText('');
         setPasting(false);
         setProblem(null);
+    };
+
+    /** A sample workbook: example rows using real plots and owners, plus the list of plots with owners. */
+    const downloadSample = () => {
+        const owned = plots.filter((p) => p.owner).sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+        const plotName = (p?: (typeof plots)[number]) => (p ? `Plot ${p.block ? `${p.block}-` : ''}${p.number}` : '');
+        const ex = (i: number) => owned[i % Math.max(owned.length, 1)];
+        downloadWorkbook('days-collections-sample', [
+            {
+                name: 'Collections',
+                header: ['Date', 'Plot', 'Customer', 'Type', 'Paid by', 'Receipt no.', 'Amount', 'Notes'],
+                rows: [
+                    [sampleDate(1), plotName(ex(0)), ex(0)?.owner?.name ?? '', 'Installment', 'Cash', '', 50000, ''],
+                    [sampleDate(1), plotName(ex(1)), ex(1)?.owner?.name ?? '', 'Installment', 'Cheque', '', 25000, 'Chq 123456 Meezan'],
+                    [sampleDate(0), plotName(ex(2)), ex(2)?.owner?.name ?? '', 'Monthly Dues', 'Online', '', 3000, 'Easypaisa'],
+                    [sampleDate(0), plotName(ex(3)), ex(3)?.owner?.name ?? '', 'Booking Fee', 'Bank', '', 200000, ''],
+                ],
+            },
+            {
+                name: 'How to fill',
+                header: ['Column', 'What to write'],
+                rows: [
+                    ['Date', 'Like 08 Dec 2026 or 08/12/2026 (day first).'],
+                    ['Plot', 'The plot number, e.g. "Plot 12" or "12". See the Plots sheet. Can be left empty if the Customer column names the owner.'],
+                    ['Customer', "Optional: the plot owner's name, as on the Plots sheet. Used to find the plot when there's no plot number."],
+                    ['Type', 'Installment, Booking Fee (or Down payment), Full Payment, Penalty, Monthly Dues or Other. Empty means Installment.'],
+                    ['Paid by', 'Cash, Cheque, Bank or Online. Empty means Cash.'],
+                    ['Receipt no.', 'Optional: the number on the paper receipt, e.g. R-2291. Leave empty to number it automatically.'],
+                    ['Amount', 'In rupees, e.g. 50000 or 50,000.'],
+                    ['Notes', 'Optional: cheque number, bank, anything else.'],
+                    ['', ''],
+                    ['How to use', "Replace the example rows with yours, select them in Excel (without the header), copy, and paste into \"Paste from Excel\" on the Day's Collections page. Check the rows, then press Record."],
+                ],
+            },
+            { name: 'Plots', header: ['Plot', 'Owner'], rows: owned.map((p) => [plotName(p), p.owner?.name ?? '']) },
+        ]);
     };
 
     const submit = () => {
@@ -151,9 +204,14 @@ export const BulkReceipts = () => {
                     Record many plot payments at once. Each row is posted exactly like a single payment (receipt, owner's ledger, plot balance),
                     and nothing is saved unless every row is right. Leave the receipt no. empty to number it automatically.
                 </p>
-                <Button variant="secondary" className="flex shrink-0 items-center gap-2" onClick={() => setPasting(true)}>
-                    <ClipboardPaste size={16} /> Paste from Excel
-                </Button>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button variant="ghost" className="flex items-center gap-2" onClick={downloadSample} title="An Excel sheet with example rows and the list of plots with owners">
+                        <FileSpreadsheet size={16} /> Sample sheet
+                    </Button>
+                    <Button variant="secondary" className="flex items-center gap-2" onClick={() => setPasting(true)}>
+                        <ClipboardPaste size={16} /> Paste from Excel
+                    </Button>
+                </div>
             </div>
 
             {done && (
@@ -253,7 +311,15 @@ export const BulkReceipts = () => {
                 <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">
                         Copy the rows and paste them here, in any column order. A plot number ("12" or "Plot 12") or the owner's name, an amount and
-                        a date are enough. "Cheque", "Bank" or "Online" in a column sets the method; a receipt number is kept if there is one.
+                        a date are enough. "Cheque", "Bank" or "Online" in a column sets the method, "Booking Fee", "Monthly Dues" etc. the type;
+                        a receipt number is kept if there is one.
+                    </p>
+                    <p className="text-sm">
+                        Not sure how to lay it out?{' '}
+                        <button type="button" onClick={downloadSample} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                            <FileSpreadsheet size={14} /> Download the sample sheet
+                        </button>
+                        , fill it in, and copy the rows from there.
                     </p>
                     <Textarea rows={10} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder={'08/12/2026\tPlot 12\t50,000\tcash\n08/12/2026\t45\t25,000\tcheque\tChq 123456'} />
                     <div className="flex gap-3 border-t border-border pt-4">
