@@ -9,6 +9,8 @@ const Query = z.object({
     entity: z.string().trim().optional(),
     entityId: z.string().trim().optional(),
     userId: z.string().trim().optional(),
+    /** staff: changes made in the office app (and by maintenance scripts); customers: made in the customer portal. */
+    who: z.enum(['staff', 'customers']).optional(),
     from: dateSchema.optional(),
     to: dateSchema.optional(),
     page: z.coerce.number().int().min(1).default(1),
@@ -22,7 +24,16 @@ auditRouter.use(authenticate, requirePermission('users:manage'));
 auditRouter.get('/', async (req, res) => {
     const q = Query.parse(req.query);
     const to = q.to && new Date(q.to.getTime() + 24 * 60 * 60 * 1000);
+    const customerIds = q.who
+        ? (await prisma.user.findMany({ where: { role: 'CUSTOMER' }, select: { id: true } })).map((u) => u.id)
+        : [];
+    const byWho = q.who === 'customers'
+        ? { userId: { in: customerIds } }
+        : q.who === 'staff'
+            ? { OR: [{ userId: null }, { userId: { notIn: customerIds } }] }
+            : {};
     const where = {
+        AND: [byWho],
         entity: q.entity || undefined,
         entityId: q.entityId || undefined,
         userId: q.userId || undefined,
@@ -32,7 +43,7 @@ auditRouter.get('/', async (req, res) => {
     const [total, items, entities] = await prisma.$transaction([
         prisma.auditLog.count({ where }),
         prisma.auditLog.findMany({ where, orderBy: { at: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
-        prisma.auditLog.findMany({ distinct: ['entity'], select: { entity: true }, orderBy: { entity: 'asc' } }),
+        prisma.auditLog.findMany({ where: byWho, distinct: ['entity'], select: { entity: true }, orderBy: { entity: 'asc' } }),
     ]);
     res.json({ total, page: q.page, pageSize: q.pageSize, items, entities: entities.map((e) => e.entity) });
 });
