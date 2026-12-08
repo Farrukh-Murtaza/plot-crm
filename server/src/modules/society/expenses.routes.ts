@@ -123,7 +123,7 @@ vendorsRouter.get('/:id/ledger', requirePermission('accounts:read'), async (req,
         h.count++;
         byHead.set(l.accountId, h);
         return {
-            entryId: l.entry.id, entryNo: l.entry.entryNo, date: l.entry.date, description: l.memo ?? l.entry.description,
+            entryId: l.entry.id, entryNo: l.entry.entryNo, date: l.entry.date, description: l.entry.description, memo: l.memo,
             reference: l.entry.reference, checkedAt: l.entry.checkedAt, account: l.account, project: l.project, amount, balance: running,
         };
     });
