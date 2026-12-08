@@ -9,7 +9,6 @@ import {
     FileSpreadsheet,
     Globe,
     HardHat,
-    KeyRound,
     Landmark,
     LayoutDashboard,
     Receipt,
@@ -17,8 +16,6 @@ import {
     Rows3,
     LogOut,
     Settings,
-    History,
-    UserCog,
     Users,
     X,
 } from "lucide-react";
@@ -97,7 +94,7 @@ export const Sidebar = ({
     onToggle,
     onClose,
 }: SidebarProps) => {
-    const { user, can, signOut } = useAuth();
+    const { can, signOut } = useAuth();
     const companyName = useCompanyName();
     const allowed = (item: NavItem) => !item.permission || can(item.permission);
     const items = navigation.filter(allowed);
@@ -204,32 +201,8 @@ export const Sidebar = ({
 
             {/* Bottom Navigation */}
             <div className="border-t border-border p-3 space-y-1">
-                {can("users:manage") && (
-                    <SidebarNavItem label="Users" icon={UserCog} to="/users" collapsed={collapsed} />
-                )}
-                {can("users:manage") && (
-                    <SidebarNavItem label="Activity log" icon={History} to="/activity" collapsed={collapsed} />
-                )}
-                {can("settings:manage") && (
-                    <SidebarNavItem
-                        label="Settings"
-                        icon={Settings}
-                        to="/settings"
-                        collapsed={collapsed}
-                    />
-                )}
-                <SidebarNavItem
-                    label="Change Password"
-                    icon={KeyRound}
-                    to="/change-password"
-                    collapsed={collapsed}
-                />
-
-                {user && !collapsed && (
-                    <div className="px-3 pt-2 text-xs text-muted-foreground">
-                        <p className="truncate font-medium text-foreground">{user.name}</p>
-                        <p className="capitalize">{user.role.toLowerCase()}</p>
-                    </div>
+                {can("properties:read") && (
+                    <SidebarNavItem label="Settings" icon={Settings} to="/settings" collapsed={collapsed} />
                 )}
                 <button
                     type="button"

@@ -23,7 +23,7 @@ export interface AuditPage {
     entities: string[];
 }
 
-export const useAuditLog = (params: { q?: string; entity?: string; from?: string; to?: string; page: number }) =>
+export const useAuditLog = (params: { who?: 'staff' | 'customers'; q?: string; entity?: string; from?: string; to?: string; page: number }) =>
     useQuery({
         queryKey: ['audit-logs', params],
         queryFn: () => api.get<AuditPage>(`/audit-logs${qs({ ...params, pageSize: 50 })}`),

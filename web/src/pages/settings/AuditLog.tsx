@@ -1,11 +1,12 @@
 import { useDeferredValue, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { History, Search } from 'lucide-react';
-import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { Search } from 'lucide-react';
 import { Button, Card, Select, TextField } from '../../components/ui';
 import { useAuditLog, type AuditEntry } from '../../api/audit';
 import { errorMessage } from '../../api/client';
 import { formatDateTime } from '../../utils/helper';
+import { WhoTabs } from './WhoTabs';
+import { useWho, type Who } from './who';
 
 /** Where an entry's record can be opened, if it has a page. */
 const linkFor = (e: AuditEntry) => {
@@ -17,8 +18,9 @@ const linkFor = (e: AuditEntry) => {
     return null;
 };
 
-/** Every change made in the app: who, when and what. Admins only. */
-export const AuditLog = () => {
+/** Every change made in the app: who, when and what. Admins only; shown as a tab in Settings. */
+export const ActivityPanel = () => {
+    const [who, setWho] = useWho();
     const [search, setSearch] = useState('');
     const q = useDeferredValue(search.trim());
     const [entity, setEntity] = useState('');
@@ -26,15 +28,18 @@ export const AuditLog = () => {
     const [to, setTo] = useState('');
     const [page, setPage] = useState(1);
     const [open, setOpen] = useState<string | null>(null);
-    const { data, isLoading, error, isFetching } = useAuditLog({ q: q || undefined, entity: entity || undefined, from: from || undefined, to: to || undefined, page });
+    const { data, isLoading, error, isFetching } = useAuditLog({ who, q: q || undefined, entity: entity || undefined, from: from || undefined, to: to || undefined, page });
     const pages = data ? Math.max(Math.ceil(data.total / data.pageSize), 1) : 1;
     const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
 
     return (
-        <DashboardLayout title="Activity log" icon={History}>
+        <>
+            <div className="mb-3"><WhoTabs who={who} onChange={(w: Who) => { setWho(w); setEntity(''); setPage(1); setOpen(null); }} /></div>
             <p className="mb-5 max-w-3xl text-sm text-muted-foreground">
-                Every change saved in the app, newest first: payments, sales, customers, vouchers, settings and logins being added or changed.
-                Passwords are never recorded.
+                {who === 'staff'
+                    ? 'Every change saved in the office app, newest first: payments, sales, customers, vouchers, settings and logins being added or changed.'
+                    : 'What customers changed in the customer portal, newest first, such as their own password or profile.'}
+                {' '}Passwords are never recorded.
             </p>
             <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-[1fr_12rem_10rem_10rem]">
                 <TextField icon={Search} placeholder="Search what or who…" value={search} onChange={(e) => reset(setSearch)(e.target.value)} />
@@ -101,8 +106,6 @@ export const AuditLog = () => {
                     </div>
                 </div>
             )}
-        </DashboardLayout>
+        </>
     );
 };
-
-export default AuditLog;

@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Navigate, Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
 import LandingPage from './pages/landing/LandingPage';
 import WebsiteAdmin from './pages/website/WebsiteAdmin';
@@ -12,14 +12,12 @@ import PropertiesMap from './pages/properties/PropertiesMap';
 import PropertiesDetail from './pages/properties/PropertiesDetail';
 import Customers from './pages/customers/Customers';
 import DuplicateCustomers from './pages/customers/DuplicateCustomers';
-import AuditLog from './pages/settings/AuditLog';
 import Reports from './pages/reports/Reports';
 import Settings from './pages/settings/Settings';
 import MyPlots from './pages/portal/MyPlots';
 import MyPlotDetail from './pages/portal/MyPlotDetail';
 import MyProfile from './pages/portal/MyProfile';
 import StatementPage from './pages/receipts/StatementPage';
-import Users from './pages/settings/Users';
 import ReceiptPage from './pages/receipts/ReceiptPage';
 import ChartOfAccounts from './pages/accounting/ChartOfAccounts';
 import AccountLedger from './pages/accounting/AccountLedger';
@@ -63,13 +61,14 @@ function App() {
         <Route path="/properties/:id" element={<RequireAuth permission="properties:read"><PropertiesDetail /></RequireAuth>} />
         <Route path="/customers" element={<RequireAuth permission="customers:read"><Customers /></RequireAuth>} />
         <Route path="/customers/duplicates" element={<RequireAuth permission="customers:read"><DuplicateCustomers /></RequireAuth>} />
-        <Route path="/activity" element={<RequireAuth permission="users:manage"><AuditLog /></RequireAuth>} />
+        <Route path="/activity" element={<Navigate to="/settings?tab=activity" replace />} />
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
-        <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
+        {/* Every staff member: "My account" tab; the other tabs check their own permissions. */}
+        <Route path="/settings" element={<RequireAuth permission="properties:read"><Settings /></RequireAuth>} />
         <Route path="/payments/bulk" element={<RequireAuth permission="payments:write"><BulkReceipts /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
         <Route path="/properties/:id/statement" element={<RequireAuth permission="payments:read"><StatementPage /></RequireAuth>} />
-        <Route path="/users" element={<RequireAuth permission="users:manage"><Users /></RequireAuth>} />
+        <Route path="/users" element={<Navigate to="/settings?tab=users" replace />} />
         <Route path="/website" element={<RequireAuth permission="enquiries:manage"><WebsiteAdmin /></RequireAuth>} />
 
         {/* Society */}

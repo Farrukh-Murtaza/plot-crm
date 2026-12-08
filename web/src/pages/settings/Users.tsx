@@ -1,47 +1,29 @@
 import { useState } from 'react';
-import { KeyRound, Plus, UserCog } from 'lucide-react';
-import { DashboardLayout } from '../../components/layout/DashboardLayout';
+import { KeyRound, Plus } from 'lucide-react';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
 import { useCreateLogin, useLogins, useResetLoginPassword, useUpdateLogin, type Login } from '../../api/portal';
 import { errorMessage } from '../../api/client';
 import { useAuth } from '../../auth/useAuth';
 import { formatDate } from '../../utils/helper';
 import { TemporaryPassword } from '../customers/PortalLoginPanel';
+import { WhoTabs } from './WhoTabs';
+import { ROLE_HELP, useWho } from './who';
 
 const ROLE_LABEL = { ADMIN: 'Admin', ACCOUNTANT: 'Accountant', CUSTOMER: 'Customer' } as const;
-const ROLE_HELP = {
-    ADMIN: 'Everything, including settings, logins and closing periods.',
-    ACCOUNTANT: 'Payments, expenses, vouchers, monthly dues and reports. Read-only on customers and plots.',
-};
 
-type Tab = 'staff' | 'customers';
-
-/** Sign-in accounts: staff, and customers' portal logins. */
-export const Users = () => {
+/** Sign-in accounts: staff, and customers' portal logins. Shown as a tab in Settings. */
+export const UsersPanel = () => {
     const { user: me } = useAuth();
-    const [tab, setTab] = useState<Tab>('staff');
+    const [tab, setTab] = useWho();
     const { data: logins = [], isLoading, error } = useLogins();
     const [adding, setAdding] = useState(false);
     const [target, setTarget] = useState<Login | null>(null);
     const shown = logins.filter((l) => (tab === 'staff' ? l.role !== 'CUSTOMER' : l.role === 'CUSTOMER'));
 
     return (
-        <DashboardLayout title="Users" icon={UserCog}>
-            <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                <div role="tablist" className="flex gap-1 border-b border-border">
-                    {(['staff', 'customers'] as const).map((t) => (
-                        <button
-                            key={t}
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === t}
-                            onClick={() => setTab(t)}
-                            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === t ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-                        >
-                            {t === 'staff' ? 'Staff' : 'Customer portal'}
-                        </button>
-                    ))}
-                </div>
+        <>
+            <div className="mb-4 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <WhoTabs who={tab} onChange={setTab} />
                 {tab === 'staff' ? (
                     <Button className="flex items-center gap-2" onClick={() => setAdding(true)}><Plus size={18} /> Add Staff Login</Button>
                 ) : (
@@ -97,7 +79,7 @@ export const Users = () => {
             <Modal isOpen={!!target} onClose={() => setTarget(null)} title={target ? `Manage ${target.name}` : ''} maxWidth="md">
                 {target && <ManageLogin key={target.id} login={logins.find((l) => l.id === target.id) ?? target} isMe={target.id === me?.id} onDone={() => setTarget(null)} />}
             </Modal>
-        </DashboardLayout>
+        </>
     );
 };
 
@@ -189,4 +171,3 @@ const ManageLogin = ({ login, isMe, onDone }: { login: Login; isMe: boolean; onD
     );
 };
 
-export default Users;
