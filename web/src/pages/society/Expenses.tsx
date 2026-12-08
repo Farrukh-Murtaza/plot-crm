@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Pencil, Plus, Receipt, Search } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
@@ -19,7 +20,9 @@ type Tab = 'bills' | 'vendors';
 export const Expenses = () => {
     const { can } = useAuth();
     const canWrite = can('expenses:write');
-    const [tab, setTab] = useState<Tab>('bills');
+    const [search, setSearch] = useSearchParams();
+    const tab: Tab = search.get('tab') === 'vendors' ? 'vendors' : 'bills';
+    const setTab = (t: Tab) => setSearch((s) => { const n = new URLSearchParams(s); if (t === 'bills') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
     const [recording, setRecording] = useState(false);
     const record = useRecordBill();
 
@@ -178,6 +181,7 @@ const VendorsTab = ({ canWrite }: { canWrite: boolean }) => {
                                 <th className="px-4 py-3 text-left">Vendor</th>
                                 <th className="px-4 py-3 text-left">Category</th>
                                 <th className="px-4 py-3 text-left">Phone</th>
+                                <th className="px-4 py-3 text-right" title="Everything booked against this payee, on every head">Paid (all heads)</th>
                                 <th className="px-4 py-3 text-right">Bills</th>
                                 <th className="px-4 py-3 text-right">Billed</th>
                                 <th className="px-4 py-3 text-right">Owed</th>
@@ -185,16 +189,20 @@ const VendorsTab = ({ canWrite }: { canWrite: boolean }) => {
                             </tr>
                         </thead>
                         <tbody>
-                            {isLoading && <tr><td colSpan={7} className="py-8 text-center text-muted-foreground">Loading…</td></tr>}
+                            {isLoading && <tr><td colSpan={8} className="py-8 text-center text-muted-foreground">Loading…</td></tr>}
                             {vendors.map((v) => (
                                 <tr key={v.id} className={`border-b border-border/50 ${v.isActive ? '' : 'opacity-60'}`}>
                                     <td className="px-4 py-2 font-medium text-foreground">
-                                        {v.name}
+                                        <Link to={`/vendors/${v.id}`} className="hover:text-primary hover:underline">{v.name}</Link>
                                         {!v.isActive && <span className="ml-2 text-xs text-muted-foreground">(inactive)</span>}
                                         {v.cnicNtn && <p className="text-xs font-normal text-muted-foreground">CNIC/NTN {v.cnicNtn}</p>}
                                     </td>
                                     <td className="px-4 py-2 text-muted-foreground">{v.category ?? '—'}</td>
                                     <td className="px-4 py-2 text-muted-foreground">{v.phone ?? '—'}</td>
+                                    <td className="px-4 py-2 text-right tabular-nums">
+                                        {Number(v.booked) ? <Link to={`/vendors/${v.id}`} className="text-primary hover:underline">{formatAmount(v.booked)}</Link> : '—'}
+                                        {v.bookedCount > 0 && <p className="text-xs text-muted-foreground">{v.bookedCount} entr{v.bookedCount === 1 ? 'y' : 'ies'}</p>}
+                                    </td>
                                     <td className="px-4 py-2 text-right tabular-nums">{v.billCount}</td>
                                     <td className="px-4 py-2 text-right tabular-nums">{formatAmount(v.billed)}</td>
                                     <td className={`px-4 py-2 text-right font-medium tabular-nums ${Number(v.outstanding) > 0 ? 'text-danger' : 'text-muted-foreground'}`}>
@@ -210,7 +218,7 @@ const VendorsTab = ({ canWrite }: { canWrite: boolean }) => {
                                 </tr>
                             ))}
                             {!isLoading && vendors.length === 0 && (
-                                <tr><td colSpan={7} className="py-8 text-center text-muted-foreground">No vendors yet. Add the contractors and suppliers you buy from.</td></tr>
+                                <tr><td colSpan={8} className="py-8 text-center text-muted-foreground">No vendors yet. Add the contractors and suppliers you buy from.</td></tr>
                             )}
                         </tbody>
                     </table>

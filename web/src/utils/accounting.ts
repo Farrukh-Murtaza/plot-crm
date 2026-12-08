@@ -1,4 +1,4 @@
-import type { AccountType, JournalSource } from '../api/accounting';
+import type { AccountType, JournalSource, VoucherContext } from '../api/accounting';
 
 /** 1234567.5 → "1,234,567.50"; negatives in brackets, as accountants write them. Whole rupees show no decimals. */
 export const formatAmount = (value: string | number) => {
@@ -48,3 +48,28 @@ export const thisFiscalYear = (d = new Date()) => {
 /** "2026-12" → "December 2026" */
 export const monthName = (period: string) =>
     new Date(`${period}-01T00:00:00`).toLocaleDateString('en-PK', { month: 'long', year: 'numeric' });
+
+/** URL keys for the list a voucher was opened from (see VoucherDetail's Previous / Next). */
+const CONTEXT_PARAMS = { accountId: 'account', vendorId: 'vendor', projectId: 'project', sourceType: 'source', from: 'from', to: 'to', unchecked: 'unchecked' } as const;
+
+/** Link to a voucher that remembers the list it was opened from. */
+export const voucherHref = (id: string, context: VoucherContext = {}) => {
+    const search = new URLSearchParams();
+    for (const [key, param] of Object.entries(CONTEXT_PARAMS)) {
+        const value = context[key as keyof VoucherContext];
+        if (value) search.set(param, String(value));
+    }
+    const s = search.toString();
+    return `/vouchers/${id}${s ? `?${s}` : ''}`;
+};
+
+/** Reads the list context back from a voucher's URL. */
+export const contextFromSearch = (search: URLSearchParams): VoucherContext => ({
+    accountId: search.get('account') || undefined,
+    vendorId: search.get('vendor') || undefined,
+    projectId: search.get('project') || undefined,
+    sourceType: search.get('source') || undefined,
+    from: search.get('from') || undefined,
+    to: search.get('to') || undefined,
+    unchecked: search.get('unchecked') === 'true' || undefined,
+});

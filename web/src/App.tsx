@@ -31,6 +31,7 @@ import FiscalPeriods from './pages/accounting/FiscalPeriods';
 import Projects from './pages/society/Projects';
 import ProjectDetail from './pages/society/ProjectDetail';
 import Expenses from './pages/society/Expenses';
+import VendorLedger from './pages/society/VendorLedger';
 import MonthlyDues from './pages/society/MonthlyDues';
 import { RequireAuth } from './auth/RequireAuth';
 import { BrandHead } from './components/brand/Brand';
@@ -72,6 +73,7 @@ function App() {
         <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />
         <Route path="/projects/:id" element={<RequireAuth permission="properties:read"><ProjectDetail /></RequireAuth>} />
         <Route path="/expenses" element={<RequireAuth permission="accounts:read"><Expenses /></RequireAuth>} />
+        <Route path="/vendors/:id" element={<RequireAuth permission="accounts:read"><VendorLedger /></RequireAuth>} />
         <Route path="/dues" element={<RequireAuth permission="payments:read"><MonthlyDues /></RequireAuth>} />
 
         {/* Accounts */}

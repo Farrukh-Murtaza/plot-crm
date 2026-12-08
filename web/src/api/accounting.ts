@@ -29,8 +29,13 @@ export interface LedgerRow {
     entryNo: number;
     date: string;
     description: string;
+    /** The line's own note, when it has one. */
+    memo: string | null;
     reference: string | null;
     sourceType: JournalSource;
+    /** When the voucher was ticked as checked while tallying. */
+    checkedAt: string | null;
+    vendor: { id: string; name: string } | null;
     debit: Money;
     credit: Money;
     balance: Money;
@@ -52,6 +57,8 @@ export interface JournalLine {
     account: { id: string; code: string; name: string };
     person: { id: string; name: string } | null;
     property: { id: string; number: string; block: string } | null;
+    project: { id: string; name: string } | null;
+    vendor: { id: string; name: string } | null;
 }
 
 export interface JournalEntry {
@@ -67,6 +74,8 @@ export interface JournalEntry {
     reversedBy: { id: string; entryNo: number } | null;
     createdByName: string | null;
     createdAt: string;
+    checkedAt: string | null;
+    checkedBy: string | null;
     lines: JournalLine[];
 }
 
@@ -75,7 +84,38 @@ export interface VoucherInput {
     description: string;
     reference?: string;
     sourceType: 'MANUAL' | 'OPENING';
-    lines: { accountId: string; debit?: string; credit?: string; memo?: string }[];
+    lines: { accountId: string; debit?: string; credit?: string; memo?: string; vendorId?: string }[];
+}
+
+/** The list a voucher was opened from, so Previous / Next stay inside it. */
+export interface VoucherContext {
+    accountId?: string;
+    vendorId?: string;
+    projectId?: string;
+    sourceType?: string;
+    from?: string;
+    to?: string;
+    unchecked?: boolean;
+}
+
+export interface VoucherNeighbors {
+    prev: { id: string; entryNo: number; date: string } | null;
+    next: { id: string; entryNo: number; date: string } | null;
+    /** 1-based place in the list; null when the voucher itself is filtered out (e.g. just checked). */
+    position: number | null;
+    total: number;
+}
+
+/** One line of the bulk cash book: pay `amount` from `paidFromId` to the head `accountId`. */
+export interface CashBookRowInput {
+    date: string;
+    accountId: string;
+    paidFromId: string;
+    amount: string;
+    description: string;
+    reference?: string;
+    projectId?: string;
+    vendorId?: string;
 }
 
 export interface TrialBalance {
@@ -133,6 +173,7 @@ const k = {
     ledger: (id: string, range: object) => [...ACCOUNTING_KEY, 'ledger', id, range] as const,
     vouchers: (params: object) => [...ACCOUNTING_KEY, 'vouchers', params] as const,
     voucher: (id: string) => [...ACCOUNTING_KEY, 'voucher', id] as const,
+    neighbors: (id: string, c: object) => [...ACCOUNTING_KEY, 'neighbors', id, c] as const,
     report: (name: string, params: object) => [...ACCOUNTING_KEY, 'report', name, params] as const,
     periods: [...ACCOUNTING_KEY, 'periods'] as const,
 };
@@ -198,13 +239,50 @@ export const useVoucher = (id: string | undefined) =>
         queryKey: k.voucher(id ?? ''),
         queryFn: () => api.get<JournalEntry>(`/journal-entries/${id}`),
         enabled: !!id,
+        // Stepping Previous / Next keeps the last voucher on screen instead of a spinner.
+        placeholderData: keepPreviousData,
     });
+
+/** Loads a voucher ahead of time, so Next opens instantly while tallying. */
+export const usePrefetchVoucher = () => {
+    const qc = useQueryClient();
+    return (id: string) =>
+        qc.prefetchQuery({ queryKey: k.voucher(id), queryFn: () => api.get<JournalEntry>(`/journal-entries/${id}`), staleTime: 30_000 });
+};
 
 export const usePostVoucher = () => {
     const invalidate = useInvalidateAccounting();
     return useMutation({
         mutationFn: (input: VoucherInput) => api.post<JournalEntry>('/journal-entries', input),
         onSuccess: invalidate,
+    });
+};
+
+export const useVoucherNeighbors = (id: string | undefined, context: VoucherContext) =>
+    useQuery({
+        queryKey: k.neighbors(id ?? '', context),
+        queryFn: () => api.get<VoucherNeighbors>(`/journal-entries/${id}/neighbors${qs({ ...context })}`),
+        enabled: !!id,
+        placeholderData: keepPreviousData,
+    });
+
+/** Tick (or untick) a voucher as checked. Metadata only: the ledger is not touched. */
+export const useCheckVoucher = () => {
+    const invalidate = useInvalidateAccounting();
+    return useMutation({
+        mutationFn: ({ id, checked }: { id: string; checked: boolean }) =>
+            api.post<{ id: string; checkedAt: string | null; checkedBy: string | null }>(`/journal-entries/${id}/check`, { checked }),
+        onSuccess: invalidate,
+    });
+};
+
+/** Post many cash-book rows at once: one voucher each, all or nothing. */
+export const usePostCashBook = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (rows: CashBookRowInput[]) =>
+            api.post<{ posted: { row: number; id: string; entryNo: number }[] }>('/journal-entries/bulk', { rows }),
+        onSuccess: () => qc.invalidateQueries(),
     });
 };
 

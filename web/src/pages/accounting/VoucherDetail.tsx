@@ -1,15 +1,16 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FileSpreadsheet, Printer, Undo2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Check, ChevronLeft, ChevronRight, FileSpreadsheet, Printer, Undo2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, TextField, Textarea } from '../../components/ui';
-import { useReverseVoucher, useVoucher } from '../../api/accounting';
+import { useAccounts, useCheckVoucher, usePrefetchVoucher, useReverseVoucher, useVoucher, useVoucherNeighbors } from '../../api/accounting';
+import { useProjects, useVendors } from '../../api/society';
 import { errorMessage } from '../../api/client';
 import { day } from '../../api/mappers';
 import { useAuth } from '../../auth/useAuth';
 import { useSettings } from '../../data/settings';
-import { formatDate, todayISO } from '../../utils/helper';
-import { entryNo, formatAmount, SOURCE_LABELS } from '../../utils/accounting';
+import { formatDate, formatDateTime, todayISO } from '../../utils/helper';
+import { contextFromSearch, entryNo, formatAmount, SOURCE_LABELS } from '../../utils/accounting';
 import { FullPageSpinner } from '../../auth/RequireAuth';
 
 const REVERSIBLE = ['MANUAL', 'OPENING'];
@@ -19,13 +20,60 @@ export const VoucherDetail = () => {
     const navigate = useNavigate();
     const { can } = useAuth();
     const settings = useSettings();
-    const { data: v, isLoading, error } = useVoucher(id);
+    const { data: v, isLoading, error, isPlaceholderData } = useVoucher(id);
     const reverse = useReverseVoucher();
     const [reversing, setReversing] = useState(false);
     const [date, setDate] = useState(todayISO);
     const [reason, setReason] = useState('');
 
+    // The list this voucher was opened from (an account ledger, a payee, a work…), so Previous / Next stay inside it.
+    const [search] = useSearchParams();
+    const context = useMemo(() => contextFromSearch(search), [search]);
+    const { data: nav } = useVoucherNeighbors(id, context);
+    const check = useCheckVoucher();
+    const prefetch = usePrefetchVoucher();
+    const canCheck = can('journal:write');
+    const { data: accounts = [] } = useAccounts();
+    const { data: vendors = [] } = useVendors();
+    const { data: projects = [] } = useProjects();
+    const listLabel = useMemo(() => {
+        const account = context.accountId && accounts.find((a) => a.id === context.accountId);
+        const vendor = context.vendorId && vendors.find((x) => x.id === context.vendorId);
+        const project = context.projectId && projects.find((x) => x.id === context.projectId);
+        const base = account ? `${account.code} ${account.name}` : vendor ? vendor.name : project ? project.name
+            : context.sourceType ? SOURCE_LABELS[context.sourceType as keyof typeof SOURCE_LABELS] ?? 'this list' : 'all vouchers';
+        return context.unchecked ? `${base} (unchecked)` : base;
+    }, [context, accounts, vendors, projects]);
+
+    const go = (target: { id: string } | null | undefined) => {
+        if (target) navigate(`/vouchers/${target.id}${search.size ? `?${search}` : ''}`, { replace: true });
+    };
+
+    useEffect(() => {
+        if (nav?.next) void prefetch(nav.next.id);
+        if (nav?.prev) void prefetch(nav.prev.id);
+    }, [nav?.next, nav?.prev]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ← / → step through the list, unless typing in a field or a dialog is open.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            const t = e.target as HTMLElement;
+            if (reversing || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable="true"]')) return;
+            if (e.key === 'ArrowLeft') go(nav?.prev);
+            else if (e.key === 'ArrowRight') go(nav?.next);
+            else return;
+            e.preventDefault();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
+
     if (isLoading) return <FullPageSpinner />;
+
+    const toggleChecked = (andNext: boolean) => {
+        if (!v) return;
+        check.mutate({ id: v.id, checked: andNext ? true : !v.checkedAt }, { onSuccess: () => { if (andNext) go(nav?.next); } });
+    };
 
     const totalDebit = v?.lines.reduce((s, l) => s + Number(l.debit), 0) ?? 0;
     const totalCredit = v?.lines.reduce((s, l) => s + Number(l.credit), 0) ?? 0;
@@ -46,7 +94,43 @@ export const VoucherDetail = () => {
                 <p className="text-danger">Couldn't load this voucher: {errorMessage(error)}</p>
             ) : (
                 <>
-                    <Card className="p-6 print:border-0 print:p-0 print:shadow-none">
+                    <div className="mb-4 flex flex-col gap-3 print:hidden sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-2">
+                            <Button type="button" variant="secondary" disabled={!nav?.prev} onClick={() => go(nav?.prev)} title="Previous voucher (←)" aria-label="Previous voucher">
+                                <ChevronLeft size={16} className="mr-1" /> Previous
+                            </Button>
+                            <Button type="button" variant="secondary" disabled={!nav?.next} onClick={() => go(nav?.next)} title="Next voucher (→)" aria-label="Next voucher">
+                                Next <ChevronRight size={16} className="ml-1" />
+                            </Button>
+                            {nav && (
+                                <span className="text-sm text-muted-foreground">
+                                    {nav.position ? <><span className="font-medium text-foreground">{nav.position}</span> of {nav.total}</> : `${nav.total} left`} in {listLabel}
+                                </span>
+                            )}
+                        </div>
+                        {canCheck && (
+                            <div className="flex items-center gap-2">
+                                <Button
+                                    type="button"
+                                    variant={v.checkedAt ? 'secondary' : 'ghost'}
+                                    onClick={() => toggleChecked(false)}
+                                    loading={check.isPending}
+                                    className={v.checkedAt ? 'text-success' : ''}
+                                    title={v.checkedAt ? 'Ticked as checked. Click to untick.' : 'Tick as checked against the audit / bank'}
+                                >
+                                    <Check size={16} className="mr-1" /> {v.checkedAt ? 'Checked' : 'Mark checked'}
+                                </Button>
+                                {nav?.next && (
+                                    <Button type="button" onClick={() => toggleChecked(true)} disabled={check.isPending} title="Tick as checked and open the next voucher">
+                                        Check &amp; next <ChevronRight size={16} className="ml-1" />
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                    {check.error && <p role="alert" className="mb-4 text-sm text-danger print:hidden">{errorMessage(check.error)}</p>}
+
+                    <Card className={`p-6 print:border-0 print:p-0 print:shadow-none ${isPlaceholderData ? 'opacity-60' : ''}`}>
                         <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border pb-4 sm:flex-row">
                             <div>
                                 <p className="hidden text-lg font-bold print:block">{settings.companyName}</p>
@@ -77,7 +161,7 @@ export const VoucherDetail = () => {
                                 <thead>
                                     <tr className="border-b border-border text-xs text-muted-foreground">
                                         <th className="px-3 py-2 text-left">Account</th>
-                                        <th className="px-3 py-2 text-left">Customer / Plot</th>
+                                        <th className="px-3 py-2 text-left">Party / Plot / Work</th>
                                         <th className="px-3 py-2 text-left">Memo</th>
                                         <th className="px-3 py-2 text-right">Debit</th>
                                         <th className="px-3 py-2 text-right">Credit</th>
@@ -92,7 +176,10 @@ export const VoucherDetail = () => {
                                                 </Link>
                                             </td>
                                             <td className="px-3 py-2 text-muted-foreground">
-                                                {[l.person?.name, l.property && `Plot ${l.property.block ? `${l.property.block}-` : ''}${l.property.number}`].filter(Boolean).join(' · ') || '—'}
+                                                {l.vendor && <Link to={`/vendors/${l.vendor.id}`} className="text-primary hover:underline">{l.vendor.name}</Link>}
+                                                {l.vendor && (l.person || l.property || l.project) && ' · '}
+                                                {[l.person?.name, l.property && `Plot ${l.property.block ? `${l.property.block}-` : ''}${l.property.number}`, l.project?.name].filter(Boolean).join(' · ')}
+                                                {!l.vendor && !l.person && !l.property && !l.project && '—'}
                                             </td>
                                             <td className="px-3 py-2 text-muted-foreground">{l.memo ?? ''}</td>
                                             <td className="px-3 py-2 text-right tabular-nums">{Number(l.debit) ? formatAmount(l.debit) : ''}</td>
@@ -110,7 +197,10 @@ export const VoucherDetail = () => {
 
                         <div className="mt-10 grid grid-cols-3 gap-6 text-center text-xs text-muted-foreground">
                             <div className="border-t border-border pt-1">Prepared by{v.createdByName ? `: ${v.createdByName}` : ''}</div>
-                            <div className="border-t border-border pt-1">Checked by</div>
+                            <div className="border-t border-border pt-1">
+                                Checked by{v.checkedBy ? `: ${v.checkedBy}` : ''}
+                                {v.checkedAt && <span className="block">{formatDateTime(v.checkedAt)}</span>}
+                            </div>
                             <div className="border-t border-border pt-1">Approved by</div>
                         </div>
                     </Card>

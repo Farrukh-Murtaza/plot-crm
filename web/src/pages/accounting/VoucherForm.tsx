@@ -4,6 +4,7 @@ import { CheckCircle, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Select, TextField } from '../../components/ui';
 import { useAccounts, usePostVoucher } from '../../api/accounting';
+import { useVendors } from '../../api/society';
 import { errorMessage } from '../../api/client';
 import { todayISO } from '../../utils/helper';
 import { formatAmount } from '../../utils/accounting';
@@ -14,10 +15,12 @@ interface Line {
     debit: string;
     credit: string;
     memo: string;
+    /** Contractor / supplier this line was paid to (party ledger). */
+    vendorId: string;
 }
 
 let nextKey = 1;
-const emptyLine = (): Line => ({ key: nextKey++, accountId: '', debit: '', credit: '', memo: '' });
+const emptyLine = (): Line => ({ key: nextKey++, accountId: '', debit: '', credit: '', memo: '', vendorId: '' });
 
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 /** Sum in paisa, so 0.1 + 0.2 adds up exactly. */
@@ -30,7 +33,11 @@ const TYPE_OPTIONS = [
 
 /** Opened from a ledger line's "Move": a voucher that moves that amount out of the account. */
 export interface ReclassifyState {
-    reclassify: { accountId: string; accountLabel: string; amount: string; side: 'debit' | 'credit'; entryNo: string; description: string };
+    reclassify: {
+        accountId: string; accountLabel: string; amount: string; side: 'debit' | 'credit'; entryNo: string; description: string;
+        /** The original line's payee: kept on both lines, so the party ledger nets to the same total. */
+        vendorId?: string;
+    };
 }
 
 const fromReclassify = (state: unknown) => {
@@ -38,8 +45,9 @@ const fromReclassify = (state: unknown) => {
     if (!r) return null;
     const amount = String(Number(r.amount));
     // The original line was a debit on the account: credit it here, and debit the right account.
-    const out = { ...emptyLine(), accountId: r.accountId, memo: `Moved out of ${r.accountLabel}`, ...(r.side === 'debit' ? { credit: amount } : { debit: amount }) };
-    const into = { ...emptyLine(), memo: `From ${r.entryNo}`, ...(r.side === 'debit' ? { debit: amount } : { credit: amount }) };
+    const vendorId = r.vendorId ?? '';
+    const out = { ...emptyLine(), accountId: r.accountId, vendorId, memo: `Moved out of ${r.accountLabel}`, ...(r.side === 'debit' ? { credit: amount } : { debit: amount }) };
+    const into = { ...emptyLine(), vendorId, memo: `From ${r.entryNo}`, ...(r.side === 'debit' ? { debit: amount } : { credit: amount }) };
     return { lines: [into, out], description: `Reclassify ${r.entryNo}: ${r.description}`.slice(0, 200), reference: r.entryNo };
 };
 
@@ -49,6 +57,7 @@ export const VoucherForm = () => {
     const location = useLocation();
     const [preset] = useState(() => fromReclassify(location.state));
     const { data: accounts = [] } = useAccounts();
+    const { data: vendors = [] } = useVendors();
     const post = usePostVoucher();
     const [date, setDate] = useState(todayISO);
     const [sourceType, setSourceType] = useState<'MANUAL' | 'OPENING'>('MANUAL');
@@ -60,6 +69,11 @@ export const VoucherForm = () => {
     const accountOptions = useMemo(
         () => accounts.filter((a) => !a.isGroup && a.isActive).map((a) => ({ value: a.id, label: `${a.code} ${a.name}` })),
         [accounts],
+    );
+
+    const vendorOptions = useMemo(
+        () => vendors.filter((v) => v.isActive || lines.some((l) => l.vendorId === v.id)).map((v) => ({ value: v.id, label: v.name })),
+        [vendors, lines],
     );
 
     const totalDebit = lines.reduce((s, l) => s + paisa(l.debit), 0);
@@ -113,6 +127,7 @@ export const VoucherForm = () => {
                     debit: l.debit.trim() || undefined,
                     credit: l.credit.trim() || undefined,
                     memo: l.memo.trim() || undefined,
+                    vendorId: l.vendorId || undefined,
                 })),
             },
             { onSuccess: (v) => navigate(`/vouchers/${v.id}`, { replace: true }) },
@@ -148,6 +163,7 @@ export const VoucherForm = () => {
                                     <th className="min-w-64 px-2 py-2 text-left">Account</th>
                                     <th className="w-40 px-2 py-2 text-right">Debit</th>
                                     <th className="w-40 px-2 py-2 text-right">Credit</th>
+                                    <th className="min-w-44 px-2 py-2 text-left" title="Contractor or supplier, for their party ledger">Payee (optional)</th>
                                     <th className="min-w-48 px-2 py-2 text-left">Memo</th>
                                     <th className="w-16" />
                                 </tr>
@@ -170,6 +186,15 @@ export const VoucherForm = () => {
                                         </td>
                                         <td className="px-2 py-1">
                                             <TextField inputMode="decimal" value={l.credit} onChange={(e) => update(l.key, { credit: e.target.value })} className="text-right" aria-label={`Line ${i + 1} credit`} />
+                                        </td>
+                                        <td className="px-2 py-1">
+                                            <Select
+                                                value={l.vendorId}
+                                                onChange={(e) => update(l.key, { vendorId: e.target.value })}
+                                                options={vendorOptions}
+                                                placeholder="—"
+                                                aria-label={`Line ${i + 1} payee`}
+                                            />
                                         </td>
                                         <td className="px-2 py-1">
                                             <TextField value={l.memo} onChange={(e) => update(l.key, { memo: e.target.value })} aria-label={`Line ${i + 1} memo`} />

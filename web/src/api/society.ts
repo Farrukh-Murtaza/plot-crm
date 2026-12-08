@@ -81,6 +81,30 @@ export interface Vendor {
     billed: Money;
     paid: Money;
     outstanding: Money;
+    /** Everything booked against this payee in the ledger (bills, cash book, imported audit rows). */
+    booked: Money;
+    bookedCount: number;
+}
+
+export interface VendorLedgerRow {
+    entryId: string;
+    entryNo: number;
+    date: string;
+    description: string;
+    memo: string | null;
+    reference: string | null;
+    checkedAt: string | null;
+    account: { id: string; code: string; name: string };
+    project: { id: string; name: string } | null;
+    amount: Money;
+    balance: Money;
+}
+
+export interface VendorLedger {
+    vendor: Omit<Vendor, 'billCount' | 'billed' | 'paid' | 'outstanding' | 'booked' | 'bookedCount'>;
+    total: Money;
+    heads: { account: { id: string; code: string; name: string }; amount: Money; count: number }[];
+    rows: VendorLedgerRow[];
 }
 
 export type VendorInput = Pick<Vendor, 'name' | 'phone' | 'cnicNtn' | 'address' | 'category' | 'notes'> & { isActive?: boolean };
@@ -165,6 +189,7 @@ const k = {
     projects: [...SOCIETY_KEY, 'projects'] as const,
     project: (id: string) => [...SOCIETY_KEY, 'project', id] as const,
     vendors: [...SOCIETY_KEY, 'vendors'] as const,
+    vendorLedger: (id: string, range: object) => [...SOCIETY_KEY, 'vendor-ledger', id, range] as const,
     bills: (f: object) => [...SOCIETY_KEY, 'bills', f] as const,
     duesPreview: (period: string) => [...SOCIETY_KEY, 'dues', 'preview', period] as const,
     duesRuns: [...SOCIETY_KEY, 'dues', 'runs'] as const,
@@ -218,6 +243,14 @@ export const useAssignPlots = () => {
 /* ----------------------------- vendors and bills ---------------------------- */
 
 export const useVendors = () => useQuery({ queryKey: k.vendors, queryFn: () => api.get<Vendor[]>('/vendors') });
+
+export const useVendorLedger = (id: string | undefined, range: { from?: string; to?: string }) =>
+    useQuery({
+        queryKey: k.vendorLedger(id ?? '', range),
+        queryFn: () => api.get<VendorLedger>(`/vendors/${id}/ledger${qs(range)}`),
+        enabled: !!id,
+        placeholderData: keepPreviousData,
+    });
 
 export const useSaveVendor = () => {
     const invalidate = useInvalidate();

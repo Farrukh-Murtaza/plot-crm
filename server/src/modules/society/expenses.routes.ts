@@ -70,20 +70,25 @@ const withBalance = (b: BillRow) => {
 export const vendorsRouter = Router();
 vendorsRouter.use(authenticate);
 
-/** Vendors with what the society still owes each. */
+/** Vendors with what the society still owes each, and everything booked against them. */
 vendorsRouter.get('/', requirePermission('accounts:read'), async (_req, res) => {
-    const [vendors, bills, paid] = await Promise.all([
+    const [vendors, bills, paid, booked] = await Promise.all([
         prisma.vendor.findMany({ orderBy: { name: 'asc' } }),
         prisma.bill.groupBy({ by: ['vendorId'], where: { vendorId: { not: null } }, _sum: { amount: true }, _count: { _all: true } }),
         prisma.billPayment.findMany({ where: { bill: { vendorId: { not: null } } }, select: { amount: true, bill: { select: { vendorId: true } } } }),
+        prisma.journalLine.groupBy({ by: ['vendorId'], where: { vendorId: { not: null } }, _sum: { debit: true, credit: true }, _count: { _all: true } }),
     ]);
+    const bookedBy = new Map(booked.map((b) => [b.vendorId!, { amount: (b._sum.debit ?? ZERO).minus(b._sum.credit ?? ZERO), count: b._count._all }]));
     const billed = new Map(bills.map((b) => [b.vendorId!, { amount: b._sum.amount ?? ZERO, count: b._count._all }]));
     const paidBy = new Map<string, Decimal>();
     for (const p of paid) paidBy.set(p.bill.vendorId!, (paidBy.get(p.bill.vendorId!) ?? ZERO).plus(p.amount));
     res.json(vendors.map((v) => {
         const total = billed.get(v.id)?.amount ?? ZERO;
         const paidAmount = paidBy.get(v.id) ?? ZERO;
-        return { ...v, billCount: billed.get(v.id)?.count ?? 0, billed: total, paid: paidAmount, outstanding: total.minus(paidAmount) };
+        return {
+            ...v, billCount: billed.get(v.id)?.count ?? 0, billed: total, paid: paidAmount, outstanding: total.minus(paidAmount),
+            booked: bookedBy.get(v.id)?.amount ?? ZERO, bookedCount: bookedBy.get(v.id)?.count ?? 0,
+        };
     }));
 });
 

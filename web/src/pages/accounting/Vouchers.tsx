@@ -8,7 +8,7 @@ import { errorMessage } from '../../api/client';
 import { day } from '../../api/mappers';
 import { useAuth } from '../../auth/useAuth';
 import { formatDate } from '../../utils/helper';
-import { entryNo, formatAmount, SOURCE_LABELS } from '../../utils/accounting';
+import { entryNo, formatAmount, SOURCE_LABELS, voucherHref } from '../../utils/accounting';
 
 const TYPE_OPTIONS = [
     { value: 'all', label: 'All types' },
@@ -23,6 +23,7 @@ export const Vouchers = () => {
     const [filters, setFilters] = useState<VoucherFilters>({ page: 1 });
     const { data, isLoading, isFetching, error } = useVouchers(filters);
     const set = (patch: Partial<VoucherFilters>) => setFilters((f) => ({ ...f, ...patch, page: patch.page ?? 1 }));
+    const href = (id: string) => voucherHref(id, { sourceType: filters.sourceType, from: filters.from, to: filters.to });
     const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
     return (
@@ -89,10 +90,10 @@ export const Vouchers = () => {
                                     <tr
                                         key={v.id}
                                         className="cursor-pointer border-b border-border/50 hover:bg-muted/30"
-                                        onClick={() => navigate(`/vouchers/${v.id}`)}
+                                        onClick={() => navigate(href(v.id))}
                                     >
                                         <td className="whitespace-nowrap px-4 py-2">
-                                            <Link to={`/vouchers/${v.id}`} className="font-mono text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
+                                            <Link to={href(v.id)} className="font-mono text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
                                                 {entryNo(v.entryNo)}
                                             </Link>
                                             {v.status === 'REVERSED' && (

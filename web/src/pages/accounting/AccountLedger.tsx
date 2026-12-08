@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRightLeft, BookOpen, Printer } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, Check, Printer } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
 import type { ReclassifyState } from './VoucherForm';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
@@ -9,7 +9,7 @@ import { useLedger } from '../../api/accounting';
 import { errorMessage } from '../../api/client';
 import { day } from '../../api/mappers';
 import { formatDate } from '../../utils/helper';
-import { entryNo, formatAmount, SOURCE_LABELS, thisFiscalYear, thisMonth, TYPE_LABELS } from '../../utils/accounting';
+import { entryNo, formatAmount, SOURCE_LABELS, thisFiscalYear, thisMonth, TYPE_LABELS, voucherHref } from '../../utils/accounting';
 
 /** One posting account: opening balance, every line in the period with a running balance, closing balance. */
 export const AccountLedger = () => {
@@ -19,6 +19,10 @@ export const AccountLedger = () => {
     const [range, setRange] = useState<{ from?: string; to?: string }>({});
     const { data, isLoading, error, isFetching } = useLedger(id, range);
     const account = data?.account;
+    const [uncheckedOnly, setUncheckedOnly] = useState(false);
+    const rows = uncheckedOnly ? data?.rows.filter((r) => !r.checkedAt) : data?.rows;
+    const checkedCount = data ? data.rows.filter((r) => r.checkedAt).length : 0;
+    const context = { accountId: id, from: range.from, to: range.to, unchecked: uncheckedOnly || undefined };
 
     const presets = [
         { label: 'This month', ...thisMonth() },
@@ -54,6 +58,13 @@ export const AccountLedger = () => {
                         </Button>
                     ))}
                 </div>
+                {data && data.rows.length > 0 && (
+                    <label className="flex items-center gap-2 text-sm text-muted-foreground md:ml-auto md:pb-2" title="Show only vouchers not yet ticked as checked">
+                        <input type="checkbox" checked={uncheckedOnly} onChange={(e) => setUncheckedOnly(e.target.checked)} className="h-4 w-4 accent-primary" />
+                        Unchecked only
+                        <span className="text-xs">({checkedCount} of {data.rows.length} checked)</span>
+                    </label>
+                )}
             </div>
 
             {error && <p className="mb-4 text-sm text-danger">{errorMessage(error)}</p>}
@@ -63,6 +74,7 @@ export const AccountLedger = () => {
                     <table className="w-full text-sm">
                         <thead>
                             <tr className="border-b border-border text-xs text-muted-foreground">
+                                <th className="w-8 px-2 py-3" title="Checked while tallying"><Check size={14} className="mx-auto" /></th>
                                 <th className="px-4 py-3 text-left">Date</th>
                                 <th className="px-4 py-3 text-left">Voucher</th>
                                 <th className="px-4 py-3 text-left">Description</th>
@@ -72,25 +84,30 @@ export const AccountLedger = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {isLoading && <tr><td colSpan={6} className="py-8 text-center text-muted-foreground">Loading…</td></tr>}
+                            {isLoading && <tr><td colSpan={7} className="py-8 text-center text-muted-foreground">Loading…</td></tr>}
                             {data && (
                                 <tr className="border-b border-border bg-muted/40 font-medium">
-                                    <td className="px-4 py-2" colSpan={5}>
+                                    <td className="px-4 py-2" colSpan={6}>
                                         Opening balance{range.from ? ` on ${formatDate(range.from)}` : ''}
                                     </td>
                                     <td className="px-4 py-2 text-right tabular-nums">{formatAmount(data.openingBalance)}</td>
                                 </tr>
                             )}
-                            {data?.rows.map((r, i) => (
+                            {rows?.map((r, i) => (
                                 <tr key={`${r.entryId}-${i}`} className="border-b border-border/50 hover:bg-muted/30">
+                                    <td className="px-2 py-2 text-center">{r.checkedAt && <Check size={14} className="mx-auto text-success" aria-label="Checked" />}</td>
                                     <td className="whitespace-nowrap px-4 py-2">{formatDate(day(r.date)!)}</td>
                                     <td className="whitespace-nowrap px-4 py-2">
-                                        <Link to={`/vouchers/${r.entryId}`} className="font-mono text-primary hover:underline">{entryNo(r.entryNo)}</Link>
+                                        <Link to={voucherHref(r.entryId, context)} className="font-mono text-primary hover:underline">{entryNo(r.entryNo)}</Link>
                                         <p className="text-xs text-muted-foreground">{SOURCE_LABELS[r.sourceType]}</p>
                                     </td>
                                     <td className="px-4 py-2">
                                         {r.description}
                                         {r.reference && <span className="ml-1 text-xs text-muted-foreground">({r.reference})</span>}
+                                        {r.vendor && (
+                                            <Link to={`/vendors/${r.vendor.id}`} className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary hover:underline">{r.vendor.name}</Link>
+                                        )}
+                                        {r.memo && r.memo !== r.description && <span className="block text-xs text-muted-foreground">{r.memo}</span>}
                                         {canMove && account && (
                                             <button
                                                 type="button"
@@ -105,6 +122,7 @@ export const AccountLedger = () => {
                                                             side: Number(r.debit) ? 'debit' : 'credit',
                                                             entryNo: entryNo(r.entryNo),
                                                             description: r.description,
+                                                            vendorId: r.vendor?.id,
                                                         },
                                                     };
                                                     navigate('/vouchers/new', { state });
@@ -119,12 +137,14 @@ export const AccountLedger = () => {
                                     <td className="px-4 py-2 text-right tabular-nums">{formatAmount(r.balance)}</td>
                                 </tr>
                             ))}
-                            {data && data.rows.length === 0 && (
-                                <tr><td colSpan={6} className="py-6 text-center text-muted-foreground">Nothing posted in this period.</td></tr>
+                            {rows && rows.length === 0 && (
+                                <tr><td colSpan={7} className="py-6 text-center text-muted-foreground">
+                                    {uncheckedOnly && data?.rows.length ? 'Everything in this period is checked.' : 'Nothing posted in this period.'}
+                                </td></tr>
                             )}
                             {data && (
                                 <tr className="bg-muted/40 font-semibold">
-                                    <td className="px-4 py-2" colSpan={5}>Closing balance{range.to ? ` on ${formatDate(range.to)}` : ''}</td>
+                                    <td className="px-4 py-2" colSpan={6}>Closing balance{range.to ? ` on ${formatDate(range.to)}` : ''}</td>
                                     <td className="px-4 py-2 text-right tabular-nums">{formatAmount(data.closingBalance)}</td>
                                 </tr>
                             )}
