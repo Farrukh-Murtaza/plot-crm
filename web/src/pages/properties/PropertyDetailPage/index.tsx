@@ -185,7 +185,6 @@ export const PropertyDetailPage = () => {
         <DashboardLayout
             title={`Property #${property.number} Details`}
             icon={Home}
-            onBack={() => navigate(-1)}
         >
             <div className="space-y-5">
                 <PropertyHeader
