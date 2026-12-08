@@ -120,6 +120,7 @@ export async function getAccountLedger(id: string, range: { from?: Date; to?: Da
         include: {
             entry: { select: { id: true, entryNo: true, date: true, description: true, reference: true, sourceType: true, checkedAt: true } },
             vendor: { select: { id: true, name: true } },
+            project: { select: { id: true, name: true } },
         },
         orderBy: [{ entry: { date: 'asc' } }, { entry: { entryNo: 'asc' } }, { lineNo: 'asc' }],
     });
@@ -128,6 +129,7 @@ export async function getAccountLedger(id: string, range: { from?: Date; to?: Da
     const rows = lines.map((l) => {
         running = running.plus(signedBalance(account.normalBalance, l.debit, l.credit));
         return {
+            lineId: l.id,
             entryId: l.entry.id,
             entryNo: l.entry.entryNo,
             date: l.entry.date,
@@ -137,6 +139,7 @@ export async function getAccountLedger(id: string, range: { from?: Date; to?: Da
             sourceType: l.entry.sourceType,
             checkedAt: l.entry.checkedAt,
             vendor: l.vendor,
+            project: l.project,
             debit: l.debit,
             credit: l.credit,
             balance: running,

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { dateSchema, moneySchema } from '../../lib/money.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
+import { unprocessable } from '../../lib/errors.js';
 import { clearCheque, confirmPayment, emailSlip, getReceipt, recordPayment, slipPdf, voidPayment } from './payments.service.js';
 
 export const PAYMENT_TYPES = ['installment', 'booking', 'full_payment', 'penalty', 'transfer_fee', 'maintenance', 'other'] as const;
@@ -47,6 +48,57 @@ propertyPaymentsRouter.post('/', requirePermission('payments:write'), async (req
 /** Mounted at /api/payments */
 export const paymentsRouter = Router();
 paymentsRouter.use(authenticate);
+
+const BulkPaymentsBody = z.object({
+    rows: z
+        .array(
+            NewPaymentBody.omit({ status: true }).extend({
+                propertyId: z.string().min(1, 'Choose a plot'),
+                description: z.string().trim().max(300).optional(),
+            }),
+        )
+        .min(1)
+        .max(300),
+});
+
+/**
+ * The day's collections in one go: each row is a received payment on a plot,
+ * posted exactly like a single payment. All or nothing.
+ */
+paymentsRouter.post('/bulk', requirePermission('payments:write'), async (req, res) => {
+    const { rows } = BulkPaymentsBody.parse(req.body);
+    const seen = new Map<string, number>();
+    rows.forEach((r, i) => {
+        const first = seen.get(r.receiptNo.toLowerCase());
+        if (first) throw unprocessable(`Row ${i + 1}: receipt no. ${r.receiptNo} is also on row ${first}`);
+        seen.set(r.receiptNo.toLowerCase(), i + 1);
+    });
+    const taken = await prisma.payment.findMany({ where: { receiptNo: { in: rows.map((r) => r.receiptNo) } }, select: { receiptNo: true } });
+    if (taken.length) {
+        const i = rows.findIndex((r) => r.receiptNo === taken[0]!.receiptNo);
+        throw unprocessable(`Row ${i + 1}: receipt no. ${taken[0]!.receiptNo} is already used`);
+    }
+    const userId = currentUser(req).id;
+    const posted = await prisma.$transaction(async (tx) => {
+        const out: { row: number; id: string; receiptNo: string }[] = [];
+        for (const [i, r] of rows.entries()) {
+            try {
+                const p = await recordPayment(tx, {
+                    ...r,
+                    description: r.description || (r.type === 'installment' ? 'Installment' : 'Payment received'),
+                    status: 'paid',
+                    recordedById: userId,
+                });
+                out.push({ row: i + 1, id: p.id, receiptNo: p.receiptNo });
+            } catch (err) {
+                if (err instanceof Error) throw unprocessable(`Row ${i + 1}: ${err.message}`);
+                throw err;
+            }
+        }
+        return out;
+    }, { timeout: 60_000 });
+    res.status(201).json({ posted });
+});
 
 /** Cheques received but not yet cleared by the bank (still in Cheques in Hand). */
 paymentsRouter.get('/uncleared-cheques', requirePermission('payments:read'), async (_req, res) => {

@@ -25,6 +25,7 @@ export interface ApiAccount {
 }
 
 export interface LedgerRow {
+    lineId: string;
     entryId: string;
     entryNo: number;
     date: string;
@@ -36,6 +37,7 @@ export interface LedgerRow {
     /** When the voucher was ticked as checked while tallying. */
     checkedAt: string | null;
     vendor: { id: string; name: string } | null;
+    project: { id: string; name: string } | null;
     debit: Money;
     credit: Money;
     balance: Money;

@@ -32,6 +32,8 @@ import Projects from './pages/society/Projects';
 import ProjectDetail from './pages/society/ProjectDetail';
 import Expenses from './pages/society/Expenses';
 import VendorLedger from './pages/society/VendorLedger';
+import BulkCashBook from './pages/accounting/BulkCashBook';
+import BulkReceipts from './pages/receipts/BulkReceipts';
 import MonthlyDues from './pages/society/MonthlyDues';
 import { RequireAuth } from './auth/RequireAuth';
 import { BrandHead } from './components/brand/Brand';
@@ -64,6 +66,7 @@ function App() {
         <Route path="/activity" element={<RequireAuth permission="users:manage"><AuditLog /></RequireAuth>} />
         <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth permission="settings:manage"><Settings /></RequireAuth>} />
+        <Route path="/payments/bulk" element={<RequireAuth permission="payments:write"><BulkReceipts /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
         <Route path="/properties/:id/statement" element={<RequireAuth permission="payments:read"><StatementPage /></RequireAuth>} />
         <Route path="/users" element={<RequireAuth permission="users:manage"><Users /></RequireAuth>} />
@@ -81,6 +84,7 @@ function App() {
         <Route path="/accounts/:id" element={<RequireAuth permission="accounts:read"><AccountLedger /></RequireAuth>} />
         <Route path="/vouchers" element={<RequireAuth permission="journal:read"><Vouchers /></RequireAuth>} />
         <Route path="/vouchers/new" element={<RequireAuth permission="journal:write"><VoucherForm /></RequireAuth>} />
+        <Route path="/vouchers/bulk" element={<RequireAuth permission="journal:write"><BulkCashBook /></RequireAuth>} />
         <Route path="/vouchers/:id" element={<RequireAuth permission="journal:read"><VoucherDetail /></RequireAuth>} />
         <Route path="/statements" element={<RequireAuth permission="reports:read"><FinancialStatements /></RequireAuth>} />
         <Route path="/fiscal-periods" element={<RequireAuth permission="accounts:read"><FiscalPeriods /></RequireAuth>} />

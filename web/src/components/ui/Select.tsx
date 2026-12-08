@@ -18,6 +18,8 @@ interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>
     required?: boolean;
     disabled?: boolean;
     className?: string;
+    /** For tight grid cells: no "selected" tick, and the text stops before the arrow. */
+    compact?: boolean;
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(({
@@ -32,6 +34,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(({
     required = false,
     disabled = false,
     className = '',
+    compact = false,
     id,
     name,
     ...props
@@ -102,7 +105,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(({
                         focus:ring-2 
                         focus:ring-ring 
                         appearance-none
-                        ${Icon ? 'pl-10' : 'px-3'} 
+                        ${Icon ? 'pl-10' : compact ? 'pl-2 pr-8 truncate' : 'px-3'} 
                         ${className}
                     `}
                     aria-invalid={!!displayError}
@@ -134,7 +137,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(({
                 </div>
 
                 {/* Selected value indicator (optional) */}
-                {value && (
+                {value && !compact && (
                     <div className="absolute inset-y-0 right-8 pr-2 flex items-center pointer-events-none">
                         <Check className="w-4 h-4 text-primary" />
                     </div>

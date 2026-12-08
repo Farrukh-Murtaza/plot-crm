@@ -119,6 +119,27 @@ export const useAddPayment = () => {
     });
 };
 
+export interface BulkPaymentRow {
+    propertyId: string;
+    date: string;
+    amount: string;
+    receiptNo: string;
+    type: string;
+    method: string;
+    description?: string;
+    notes?: string;
+}
+
+/** The day's collections: each row a received payment on a plot. All or nothing. */
+export const useRecordBulkPayments = () => {
+    const invalidate = useInvalidateBusinessData();
+    return useMutation({
+        mutationFn: (rows: BulkPaymentRow[]) =>
+            api.post<{ posted: { row: number; id: string; receiptNo: string }[] }>('/payments/bulk', { rows }),
+        onSuccess: invalidate,
+    });
+};
+
 export const useConfirmPayment = () => {
     const invalidate = useInvalidateBusinessData();
     return useMutation({

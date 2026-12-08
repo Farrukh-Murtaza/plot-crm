@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, Plus, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Plus, Rows3, Search } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Select, TextField } from '../../components/ui';
 import { useVouchers, type JournalSource, type VoucherFilters } from '../../api/accounting';
@@ -33,9 +33,14 @@ export const Vouchers = () => {
                     {data ? `${data.total} voucher${data.total === 1 ? '' : 's'}` : 'Loading…'} · payments, transfers and cancellations post here automatically.
                 </p>
                 {can('journal:write') && (
-                    <Button className="flex items-center gap-2" onClick={() => navigate('/vouchers/new')}>
-                        <Plus size={18} /> New Voucher
-                    </Button>
+                    <div className="flex gap-2">
+                        <Button variant="secondary" className="flex items-center gap-2" onClick={() => navigate('/vouchers/bulk')} title="Enter many cash-book payments at once, or paste them from Excel">
+                            <Rows3 size={18} /> Bulk Cash Book
+                        </Button>
+                        <Button className="flex items-center gap-2" onClick={() => navigate('/vouchers/new')}>
+                            <Plus size={18} /> New Voucher
+                        </Button>
+                    </div>
                 )}
             </div>
 

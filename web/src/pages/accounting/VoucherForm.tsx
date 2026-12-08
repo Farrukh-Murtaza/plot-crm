@@ -139,7 +139,7 @@ export const VoucherForm = () => {
             <form onSubmit={handleSubmit} className="space-y-6">
                 <Card className="grid grid-cols-1 gap-4 p-6 md:grid-cols-4">
                     <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-                    <Select label="Type" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'MANUAL' | 'OPENING')} options={TYPE_OPTIONS} placeholder="" />
+                    <Select compact label="Type" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'MANUAL' | 'OPENING')} options={TYPE_OPTIONS} placeholder="" />
                     <div className="md:col-span-2">
                         <TextField label="Reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bill no., cheque no.…" />
                     </div>
@@ -173,7 +173,7 @@ export const VoucherForm = () => {
                                     <tr key={l.key} className="align-top">
                                         <td className="px-2 py-3 text-muted-foreground">{i + 1}</td>
                                         <td className="px-2 py-1">
-                                            <Select
+                                            <Select compact
                                                 value={l.accountId}
                                                 onChange={(e) => update(l.key, { accountId: e.target.value })}
                                                 options={accountOptions}
@@ -188,7 +188,7 @@ export const VoucherForm = () => {
                                             <TextField inputMode="decimal" value={l.credit} onChange={(e) => update(l.key, { credit: e.target.value })} className="text-right" aria-label={`Line ${i + 1} credit`} />
                                         </td>
                                         <td className="px-2 py-1">
-                                            <Select
+                                            <Select compact
                                                 value={l.vendorId}
                                                 onChange={(e) => update(l.key, { vendorId: e.target.value })}
                                                 options={vendorOptions}

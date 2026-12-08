@@ -13,6 +13,8 @@ import {
     Landmark,
     LayoutDashboard,
     Receipt,
+    HandCoins,
+    Rows3,
     LogOut,
     Settings,
     History,
@@ -78,12 +80,14 @@ const societyNavigation: NavItem[] = [
     { label: "Projects", icon: HardHat, href: "/projects", permission: "properties:read" },
     { label: "Expenses", icon: Receipt, href: "/expenses", permission: "accounts:read" },
     { label: "Monthly Dues", icon: CalendarClock, href: "/dues", permission: "payments:read" },
+    { label: "Day's Collections", icon: HandCoins, href: "/payments/bulk", permission: "payments:write" },
 ];
 
 /** The books: shown under an "Accounts" heading. */
 const accountsNavigation: NavItem[] = [
     { label: "Chart of Accounts", icon: BookOpen, href: "/accounts", permission: "accounts:read" },
     { label: "Vouchers", icon: FileSpreadsheet, href: "/vouchers", permission: "journal:read" },
+    { label: "Cash Book Entry", icon: Rows3, href: "/vouchers/bulk", permission: "journal:write" },
     { label: "Statements", icon: Landmark, href: "/statements", permission: "reports:read" },
     { label: "Fiscal Periods", icon: CalendarRange, href: "/fiscal-periods", permission: "accounts:read" },
 ];
@@ -192,7 +196,7 @@ export const Sidebar = ({
                             <p className="px-3 pt-5 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.title}</p>
                         )}
                         {section.items.map((item) => (
-                            <SidebarNavItem key={item.label} label={item.label} icon={item.icon} to={item.href} collapsed={collapsed} />
+                            <SidebarNavItem key={item.label} label={item.label} icon={item.icon} to={item.href} collapsed={collapsed} end={item.href === "/vouchers"} />
                         ))}
                     </div>
                 ))}
