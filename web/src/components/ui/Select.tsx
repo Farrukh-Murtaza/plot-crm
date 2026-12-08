@@ -1,8 +1,8 @@
 import React, { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Search, X } from 'lucide-react';
 
-interface SelectOption {
+export interface SelectOption {
     value: string;
     label: string;
 }
@@ -11,7 +11,8 @@ interface SelectProps {
     label?: string;
     error?: string;
     helperText?: string;
-    options: readonly SelectOption[];
+    /** The choices. Leave out when the list comes from the server (loadOptions). */
+    options?: readonly SelectOption[];
     value: string;
     /** Called like a native select's change: e.target.value / e.target.name. */
     onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
@@ -26,7 +27,18 @@ interface SelectProps {
     id?: string;
     name?: string;
     'aria-label'?: string;
+    /** Search the server instead of a fixed list, e.g. customers by name, CNIC or phone. */
+    loadOptions?: (search: string) => Promise<SelectOption[]>;
+    /** Letters to type before the server is asked (default 2). */
+    minSearchLength?: number;
+    debounceDelay?: number;
+    /** Shown before searching, and used to name the chosen value. */
+    initialOptions?: readonly SelectOption[];
+    /** Show an × to clear the choice (on by default for server search). */
+    clearable?: boolean;
 }
+
+const NO_OPTIONS: readonly SelectOption[] = [];
 
 /** Lists this long or longer get a search box at the top. */
 const SEARCH_FROM = 7;
@@ -53,10 +65,10 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
     label,
     error,
     helperText,
-    options,
+    options: fixedOptions,
     value,
     onChange,
-    placeholder = 'Select an option',
+    placeholder: placeholderProp,
     icon: Icon,
     required = false,
     disabled = false,
@@ -65,7 +77,15 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
     id,
     name,
     'aria-label': ariaLabel,
+    loadOptions,
+    minSearchLength = 2,
+    debounceDelay = 300,
+    initialOptions = NO_OPTIONS,
+    clearable,
 }, ref) => {
+    const isAsync = !!loadOptions;
+    const placeholder = placeholderProp ?? (isAsync ? 'Search…' : 'Select an option');
+    const canClear = clearable ?? isAsync;
     // Unique per field: a shared fallback id would point every label at the first field on the page.
     const autoId = useId();
     const inputId = id || name || autoId;
@@ -86,13 +106,40 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
         else if (ref) ref.current = el;
     }, [ref]);
 
+    // Server search: ask after a pause in typing; drop answers to older searches.
+    const [found, setFound] = useState<{ query: string; options: SelectOption[] } | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [picked, setPicked] = useState<SelectOption | null>(null);
+    const term = query.trim();
+    const longEnough = term.length >= minSearchLength;
+    useEffect(() => {
+        if (!loadOptions || !open || !longEnough) return;
+        let stale = false;
+        const timer = setTimeout(() => {
+            setLoading(true);
+            loadOptions(term)
+                .then((opts) => { if (!stale) setFound({ query: term, options: opts }); })
+                .catch(() => { if (!stale) setFound({ query: term, options: [] }); })
+                .finally(() => { if (!stale) setLoading(false); });
+        }, debounceDelay);
+        return () => { stale = true; clearTimeout(timer); };
+    }, [loadOptions, open, longEnough, term, debounceDelay]);
+
+    // Typed but the answer isn't back yet (still waiting out the pause, or asking).
+    const searching = isAsync && longEnough && (loading || found?.query !== term);
+    const options = isAsync ? (longEnough ? (found?.options ?? NO_OPTIONS) : initialOptions) : (fixedOptions ?? NO_OPTIONS);
     const all = useMemo(
-        () => (placeholder ? [{ value: '', label: placeholder }, ...options] : [...options]),
-        [options, placeholder],
+        () => (placeholder && !isAsync ? [{ value: '', label: placeholder }, ...options] : [...options]),
+        [options, placeholder, isAsync],
     );
-    const shown = useMemo(() => (query ? all.filter((o) => o.value !== '' && matches(o.label, query)) : all), [all, query]);
-    const selected = options.find((o) => o.value === value);
-    const searchable = options.length >= SEARCH_FROM;
+    const shown = useMemo(
+        () => (isAsync ? all : query ? all.filter((o) => o.value !== '' && matches(o.label, query)) : all),
+        [all, query, isAsync],
+    );
+    const selected = options.find((o) => o.value === value)
+        ?? initialOptions.find((o) => o.value === value)
+        ?? (picked?.value === value ? picked : undefined);
+    const searchable = isAsync || options.length >= SEARCH_FROM;
 
     const displayError = error || (required && !value ? 'This field is required' : '');
 
@@ -124,12 +171,25 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
         if (focusTrigger) triggerRef.current?.focus();
     }, []);
 
-    const choose = (opt: SelectOption) => {
-        close();
-        if (opt.value === value) return;
-        const target = { value: opt.value, name: name ?? '', type: 'select-one', id: inputId } as unknown as HTMLSelectElement;
+    const emit = (next: string) => {
+        const target = { value: next, name: name ?? '', type: 'select-one', id: inputId } as unknown as HTMLSelectElement;
         onChange({ target, currentTarget: target } as React.ChangeEvent<HTMLSelectElement>);
     };
+
+    function choose(index: number) {
+        const opt = shown[index];
+        if (!opt) return;
+        close();
+        if (opt.value === value) return;
+        setPicked(opt);
+        emit(opt.value);
+    }
+
+    function clear() {
+        setPicked(null);
+        emit('');
+        triggerRef.current?.focus();
+    }
 
     // Follow the field while the page or a modal scrolls; close on a click outside.
     useEffect(() => {
@@ -163,7 +223,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
         else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
         else if (e.key === 'PageDown') { e.preventDefault(); setActive((a) => Math.min(a + 8, last)); }
         else if (e.key === 'PageUp') { e.preventDefault(); setActive((a) => Math.max(a - 8, 0)); }
-        else if (e.key === 'Enter') { e.preventDefault(); const o = shown[active]; if (o) choose(o); }
+        else if (e.key === 'Enter') { e.preventDefault(); choose(active); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
         else if (e.key === 'Tab') close(false);
         else if (!searchable && (e.key === 'Home' || e.key === 'End')) { e.preventDefault(); setActive(e.key === 'Home' ? 0 : last); }
@@ -200,7 +260,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
                         ref={searchRef}
                         value={query}
                         onChange={(e) => { setQuery(e.target.value); setActive(0); }}
-                        placeholder="Type to search…"
+                        placeholder={isAsync ? placeholder : 'Type to search…'}
                         aria-label="Search options"
                         aria-controls={listId}
                         aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
@@ -219,7 +279,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
                 aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
                 className="min-h-0 flex-1 overflow-y-auto p-1 outline-none"
             >
-                {shown.map((o, i) => {
+                {!searching && shown.map((o, i) => {
                     const isSel = o.value === value && o.value !== '';
                     return (
                         <li
@@ -230,7 +290,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
                             aria-selected={isSel}
                             onMouseMove={() => active !== i && setActive(i)}
                             onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => choose(o)}
+                            onClick={() => choose(i)}
                             className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm
                                 ${i === active ? 'bg-muted' : ''}
                                 ${isSel ? 'font-medium text-primary' : o.value === '' ? 'text-muted-foreground' : 'text-foreground'}`}
@@ -240,7 +300,18 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
                         </li>
                     );
                 })}
-                {shown.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted-foreground">No match for “{query}”</li>}
+                {searching && (
+                    <li className="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted-foreground">
+                        <Loader2 className="size-4 animate-spin text-primary" /> Searching…
+                    </li>
+                )}
+                {!searching && shown.length === 0 && (
+                    <li className="px-3 py-6 text-center text-sm text-muted-foreground">
+                        {isAsync && !longEnough
+                            ? `Type at least ${minSearchLength} letters to search`
+                            : `No match for “${query}”`}
+                    </li>
+                )}
             </ul>
         </div>,
         document.body,
@@ -281,7 +352,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
                         ${displayError ? 'border-danger' : open ? 'border-primary ring-2 ring-ring' : 'border-border'}
                         focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring
                         disabled:cursor-not-allowed disabled:opacity-60
-                        ${Icon ? 'pl-10 pr-10' : compact ? 'pl-2 pr-8' : 'pl-3 pr-14'}
+                        ${Icon ? 'pl-10' : compact ? 'pl-2' : 'pl-3'} ${compact ? 'pr-8' : canClear && value ? 'pr-20' : 'pr-14'}
                         ${className}
                     `}
                 >
@@ -307,10 +378,21 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(({
                     <ChevronDown className={`h-5 w-5 text-gray-400 transition-transform duration-200 dark:text-neutral-500 ${open ? 'rotate-180' : ''}`} />
                 </div>
 
-                {selected && !compact && (
+                {selected && !compact && !canClear && (
                     <div className="pointer-events-none absolute inset-y-0 right-8 flex items-center pr-2">
                         <Check className="h-4 w-4 text-primary" />
                     </div>
+                )}
+                {canClear && value && !disabled && (
+                    <button
+                        type="button"
+                        onClick={clear}
+                        className="absolute inset-y-0 right-9 my-auto flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label="Clear selection"
+                        title="Clear"
+                    >
+                        <X className="size-4" />
+                    </button>
                 )}
             </div>
 
