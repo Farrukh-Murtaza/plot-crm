@@ -23,6 +23,7 @@
   --color-ring: var(--ring);
 
   --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-info: var(--info);
 
@@ -52,6 +53,7 @@
   --ring: rgba(184, 106, 10, 0.25);
 
   --success: #16a34a;
+  --warning: #d97706;
   --danger: #dc2626;
   --info: #2563eb;
 }
@@ -79,6 +81,7 @@
   --ring: rgba(240, 166, 58, 0.2);
 
   --success: #22c55e;
+  --warning: #f59e0b;
   --danger: #dc2626;
   --info: #3b82f6;
 }

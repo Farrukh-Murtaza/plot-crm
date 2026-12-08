@@ -1,5 +1,6 @@
 import { useDeferredValue, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useUrlState } from '../../utils/useUrlState';
 import { AlertTriangle, Copy, Eye, KeyRound, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
@@ -22,7 +23,8 @@ export const Customers = () => {
     const canWrite = can('customers:write');
 
     const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    // ?filter=missing opens the "missing details" view (linked from the dashboard).
+    const [statusFilter, setStatusFilter] = useUrlState('filter', 'all');
     const [page, setPage] = useState(1);
     // Search runs on the server; deferring keeps typing smooth while results load.
     const q = useDeferredValue(search.trim());

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { CheckCircle, Landmark, Printer, XCircle } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
@@ -24,8 +25,11 @@ const TABS: { id: Tab; label: string }[] = [
 const asOfText = (d?: string) => (d ? `as of ${formatDate(d)}` : 'to date');
 
 export const FinancialStatements = () => {
-    const [tab, setTab] = useState<Tab>('pl');
+    // ?tab=pl&from=…&to=… opens a statement for a period (linked from the dashboard).
+    const [search] = useSearchParams();
+    const [tab, setTab] = useState<Tab>(() => (['pl', 'bs', 'trial'].includes(search.get('tab') ?? '') ? (search.get('tab') as Tab) : 'pl'));
     const [range, setRange] = useState<{ from?: string; to?: string }>(() => {
+        if (search.get('from') || search.get('to')) return { from: search.get('from') ?? undefined, to: search.get('to') ?? undefined };
         const fy = thisFiscalYear();
         return { from: fy.from, to: fy.to };
     });

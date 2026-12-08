@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BarChart3, Download, FileSpreadsheet, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal } from '../../components/ui';
@@ -33,8 +34,22 @@ export const Reports = () => {
     const [formTarget, setFormTarget] = useState<SavedReport | 'new' | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<SavedReport | null>(null);
 
+    // ?report=payments&from=…&to=… (from the dashboard) opens that kind of report for that period,
+    // without changing the saved report. Picking a report in the list goes back to the saved settings.
+    const [search, setSearch] = useSearchParams();
+    const urlType = search.get('report');
+    const fromUrl = !selectedId && urlType ? reports.find((r) => r.type === urlType) : undefined;
+    const override = fromUrl && (search.get('from') || search.get('to'))
+        ? { from: search.get('from') ?? undefined, to: search.get('to') ?? undefined }
+        : null;
+    const select = (id: string) => {
+        setSelectedId(id);
+        if (urlType) setSearch({}, { replace: true });
+    };
+
     // Fall back to the first report when nothing is selected or the selected one was deleted.
-    const selected = reports.find((r) => r.id === selectedId) ?? reports[0];
+    const base = reports.find((r) => r.id === selectedId) ?? fromUrl ?? reports[0];
+    const selected = base && override && base === fromUrl ? { ...base, ...override } : base;
 
     const result = useMemo(() => (selected ? runReport(selected, properties) : null), [selected, properties]);
 
@@ -43,7 +58,7 @@ export const Reports = () => {
     const handleSave = (data: Parameters<typeof save.mutate>[0]) => {
         save.mutate(editing ? { ...data, id: editing.id, createdAt: editing.createdAt } : data, {
             onSuccess: (saved) => {
-                setSelectedId(saved.id);
+                select(saved.id);
                 setFormTarget(null);
             },
         });
@@ -79,7 +94,7 @@ export const Reports = () => {
                                 : 'border-border bg-card hover:bg-muted/50'
                                 }`}
                         >
-                            <button type="button" onClick={() => setSelectedId(report.id)} className="block w-full text-left">
+                            <button type="button" onClick={() => select(report.id)} className="block w-full text-left">
                                 <p className="text-sm font-semibold text-foreground">{report.name}</p>
                                 <p className="text-xs text-muted-foreground">{typeLabel(report.type)}</p>
                             </button>

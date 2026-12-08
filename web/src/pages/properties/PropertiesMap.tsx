@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useUrlState } from '../../utils/useUrlState';
 import {
     Home,
     Map,
@@ -43,8 +44,9 @@ const PropertiesMap: React.FC = () => {
     const selectedProperty = selectedDetail ?? listRow;
     const setSelectedProperty = (p: PropertyDetail | null) => setSelectedId(p?.id ?? null);
     const [searchTerm, setSearchTerm] = useState('');
-    const [filterStatus, setFilterStatus] = useState<string>('all');
-    const [filterBlock, setFilterBlock] = useState<string>('all');
+    // Kept in the address, so the dashboard can link to e.g. ?status=available.
+    const [filterStatus, setFilterStatus] = useUrlState('status', 'all');
+    const [filterBlock, setFilterBlock] = useUrlState('block', 'all');
     const [bookingProperty, setBookingProperty] = useState<PropertyDetail | null>(null);
 
     // ---------- Unique blocks for filter ----------

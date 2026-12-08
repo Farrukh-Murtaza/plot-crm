@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRightLeft, BookOpen, Check, Printer } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
 import type { ReclassifyState } from './VoucherForm';
@@ -17,7 +17,8 @@ export const AccountLedger = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const canMove = useAuth().can('journal:write');
-    const [range, setRange] = useState<{ from?: string; to?: string }>({});
+    const [search] = useSearchParams();
+    const [range, setRange] = useState<{ from?: string; to?: string }>(() => ({ from: search.get('from') ?? undefined, to: search.get('to') ?? undefined }));
     const { data, isLoading, error, isFetching } = useLedger(id, range);
     const account = data?.account;
     const [uncheckedOnly, setUncheckedOnly] = useState(false);

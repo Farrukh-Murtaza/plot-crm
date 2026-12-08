@@ -213,11 +213,30 @@ export interface ApiPortfolioItem extends ApiPropertyBase {
     summary: ApiSummary;
 }
 
+export interface OverviewAccount {
+    id: string;
+    code: string;
+    name: string;
+    balance: Money;
+}
+
 export interface ApiOverview {
     properties: Record<'total' | PropertyStatus, number>;
     customers: number;
+    missingDetails: number;
+    duplicateGroups: number;
+    newEnquiries: number;
+    receivedToday: { amount: Money; count: number; from: string };
     receivedThisMonth: { amount: Money; count: number; from: string };
     unclearedPayments: { amount: Money; count: number };
+    owedOnSales: { amount: Money; plots: number };
+    overdueInstallments: { amount: Money; count: number; plots: number };
+    cash: OverviewAccount | null;
+    banks: OverviewAccount[];
+    chequesInHand: OverviewAccount | null;
+    unclassified: OverviewAccount | null;
+    spentThisMonth: { expenses: Money; development: Money };
+    topHeads: { id: string; code: string; name: string; amount: Money }[];
 }
 
 /* ------------------------------ request bodies ----------------------------- */
