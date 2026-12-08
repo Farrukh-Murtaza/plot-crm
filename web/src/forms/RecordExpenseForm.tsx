@@ -8,6 +8,7 @@ import { useProjects, useVendors, type BillInput } from '../api/society';
 import { PAYMENT_METHODS, type PaymentMethod } from '../constants/payment';
 import { todayISO } from '../utils/helper';
 import { formatAmount } from '../utils/accounting';
+import { isSpendAccount } from '../utils/expenses';
 
 interface RecordExpenseFormProps {
     onSave: (input: BillInput) => void;
@@ -20,10 +21,6 @@ interface RecordExpenseFormProps {
 
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 
-/** Accounts money can be spent on: expenses, plus capital work and fixed assets. Not cash, bank or receivables. */
-const isSpendAccount = (a: { type: string; code: string; isGroup: boolean; isActive: boolean }) =>
-    !a.isGroup && a.isActive &&
-    (a.type === 'EXPENSE' || (a.type === 'ASSET' && !a.code.startsWith('11') && !['1210', '1220', '1230'].includes(a.code)));
 
 export const RecordExpenseForm = ({ onSave, onCancel, isLoading, error: serverError, projectId: initialProject }: RecordExpenseFormProps) => {
     const { data: accounts = [] } = useAccounts();

@@ -273,6 +273,16 @@ export const useRecordBill = () => {
     return useMutation({ mutationFn: (input: BillInput) => api.post<Bill>('/bills', input), onSuccess: invalidate });
 };
 
+/** Many expenses at once: all recorded, or none (the error names the row). */
+export const useRecordBills = () => {
+    const invalidate = useInvalidate();
+    return useMutation({
+        mutationFn: (rows: BillInput[]) =>
+            api.post<{ recorded: { row: number; id: string; entryNo: number; journalEntryId: string }[] }>('/bills/bulk', { rows }),
+        onSuccess: invalidate,
+    });
+};
+
 export const usePayBill = () => {
     const invalidate = useInvalidate();
     return useMutation({

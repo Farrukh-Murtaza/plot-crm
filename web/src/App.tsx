@@ -31,6 +31,7 @@ import ProjectDetail from './pages/society/ProjectDetail';
 import Expenses from './pages/society/Expenses';
 import VendorLedger from './pages/society/VendorLedger';
 import BulkCashBook from './pages/accounting/BulkCashBook';
+import BulkExpenses from './pages/society/BulkExpenses';
 import BulkReceipts from './pages/receipts/BulkReceipts';
 import MonthlyDues from './pages/society/MonthlyDues';
 import { RequireAuth } from './auth/RequireAuth';
@@ -74,6 +75,7 @@ function App() {
         {/* Society */}
         <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />
         <Route path="/projects/:id" element={<RequireAuth permission="properties:read"><ProjectDetail /></RequireAuth>} />
+        <Route path="/expenses/bulk" element={<RequireAuth permission="expenses:write"><BulkExpenses /></RequireAuth>} />
         <Route path="/expenses" element={<RequireAuth permission="accounts:read"><Expenses /></RequireAuth>} />
         <Route path="/vendors/:id" element={<RequireAuth permission="accounts:read"><VendorLedger /></RequireAuth>} />
         <Route path="/dues" element={<RequireAuth permission="payments:read"><MonthlyDues /></RequireAuth>} />
