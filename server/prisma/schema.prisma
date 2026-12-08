@@ -621,6 +621,9 @@ model JournalEntry {
   reversedBy   JournalEntry? @relation("Reversal")
   createdBy    String?
   createdAt    DateTime      @default(now())
+  /// Ticked by an accountant while tallying (who, when). Metadata only: the entry itself never changes.
+  checkedAt    DateTime?
+  checkedBy    String?
 
   lines        JournalLine[]
   payment      Payment?
@@ -653,12 +656,16 @@ model JournalLine {
   property   Property?    @relation(fields: [propertyId], references: [id])
   projectId  String?
   project    Project?     @relation(fields: [projectId], references: [id])
+  /// Who was paid (contractor / supplier): their party ledger lists these lines across all heads.
+  vendorId   String?
+  vendor     Vendor?      @relation(fields: [vendorId], references: [id], onDelete: Restrict)
 
   @@unique([entryId, lineNo])
   @@index([accountId])
   @@index([personId])
   @@index([propertyId])
   @@index([projectId])
+  @@index([vendorId])
   @@map("journal_lines")
 }
 
@@ -698,7 +705,8 @@ model Vendor {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  bills Bill[]
+  bills        Bill[]
+  journalLines JournalLine[]
 
   @@map("vendors")
 }

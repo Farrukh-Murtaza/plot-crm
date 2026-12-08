@@ -82,7 +82,7 @@ export const RecordExpenseForm = ({ onSave, onCancel, isLoading, error: serverEr
             <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Road carpeting, Block A first stage" required />
             <Select label="Spent on (account)" value={accountId} onChange={(e) => setAccountId(e.target.value)} options={accountOptions} placeholder="Choose account" required />
             <p className="-mt-2 text-xs text-muted-foreground">
-                Use 1320 Development Work-in-Progress for building roads, sewerage and other works that add to the plots' value; an expense account for running costs.
+                Use a 1320 Development Work-in-Progress head (Roads, Masjid…) for building works that add to the plots' value; an expense account for running costs.
             </p>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Select label="Vendor" value={vendorId} onChange={(e) => setVendorId(e.target.value)} options={vendorOptions} placeholder="" />

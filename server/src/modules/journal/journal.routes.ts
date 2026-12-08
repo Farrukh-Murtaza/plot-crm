@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { dateSchema, moneySchema } from '../../lib/money.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
-import { getJournalEntry, listJournalEntries, postJournalEntry, reverseJournalEntry } from './journal.service.js';
+import { getJournalEntry, listJournalEntries, postCashBook, postJournalEntry, reverseJournalEntry, setChecked, voucherNeighbors } from './journal.service.js';
 
 import { JournalSource } from '../../generated/prisma/enums.js';
 
@@ -36,9 +36,38 @@ const ManualEntryBody = z.object({
                 personId: z.string().optional(),
                 propertyId: z.string().optional(),
                 projectId: z.string().optional(),
+                vendorId: z.string().optional(),
             }),
         )
         .min(2),
+});
+
+const ContextQuery = z.object({
+    accountId: z.string().min(1).optional(),
+    vendorId: z.string().min(1).optional(),
+    projectId: z.string().min(1).optional(),
+    sourceType: z.enum(JOURNAL_SOURCES).optional(),
+    from: dateSchema.optional(),
+    to: dateSchema.optional(),
+    unchecked: z.stringbool().optional(),
+});
+
+const CashBookBody = z.object({
+    rows: z
+        .array(
+            z.object({
+                date: dateSchema,
+                accountId: z.string().min(1, 'Choose a head'),
+                paidFromId: z.string().min(1, 'Choose where it was paid from'),
+                amount: moneySchema,
+                description: z.string().trim().min(1, 'Write a detail').max(300),
+                reference: z.string().trim().max(100).optional(),
+                projectId: z.string().min(1).optional(),
+                vendorId: z.string().min(1).optional(),
+            }),
+        )
+        .min(1)
+        .max(300),
 });
 
 const ReverseBody = z.object({
@@ -50,6 +79,23 @@ export const journalRouter = Router();
 
 journalRouter.get('/', requirePermission('journal:read'), async (req, res) => {
     res.json(await listJournalEntries(ListQuery.parse(req.query)));
+});
+
+/** One voucher per row, all or nothing: the day's cash book. */
+journalRouter.post('/bulk', requirePermission('journal:write'), async (req, res) => {
+    const { rows } = CashBookBody.parse(req.body);
+    res.status(201).json({ posted: await postCashBook(rows, currentUser(req).id) });
+});
+
+/** Previous / next voucher in the list it was opened from. */
+journalRouter.get('/:id/neighbors', requirePermission('journal:read'), async (req, res) => {
+    res.json(await voucherNeighbors(idParam(req), ContextQuery.parse(req.query)));
+});
+
+/** Tick a voucher as checked (tallying). */
+journalRouter.post('/:id/check', requirePermission('journal:write'), async (req, res) => {
+    const { checked } = z.object({ checked: z.boolean() }).parse(req.body);
+    res.json(await setChecked(idParam(req), checked, currentUser(req).name));
 });
 
 journalRouter.get('/:id', requirePermission('journal:read'), async (req, res) => {

@@ -117,7 +117,10 @@ export async function getAccountLedger(id: string, range: { from?: Date; to?: Da
 
     const lines = await prisma.journalLine.findMany({
         where: { accountId: id, entry: { date: { gte: range.from, lte: range.to } } },
-        include: { entry: { select: { id: true, entryNo: true, date: true, description: true, reference: true, sourceType: true } } },
+        include: {
+            entry: { select: { id: true, entryNo: true, date: true, description: true, reference: true, sourceType: true, checkedAt: true } },
+            vendor: { select: { id: true, name: true } },
+        },
         orderBy: [{ entry: { date: 'asc' } }, { entry: { entryNo: 'asc' } }, { lineNo: 'asc' }],
     });
 
@@ -131,6 +134,8 @@ export async function getAccountLedger(id: string, range: { from?: Date; to?: Da
             description: l.memo ?? l.entry.description,
             reference: l.entry.reference,
             sourceType: l.entry.sourceType,
+            checkedAt: l.entry.checkedAt,
+            vendor: l.vendor,
             debit: l.debit,
             credit: l.credit,
             balance: running,

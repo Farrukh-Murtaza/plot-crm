@@ -95,6 +95,41 @@ vendorsRouter.patch('/:id', requirePermission('expenses:write'), async (req, res
     res.json(await prisma.vendor.update({ where: { id: idParam(req) }, data: VendorBody.partial().parse(req.body) }));
 });
 
+/**
+ * A payee's party ledger: every amount booked against them, across all heads
+ * (Masjid, Roads, File Work…), with totals per head.
+ */
+vendorsRouter.get('/:id/ledger', requirePermission('accounts:read'), async (req, res) => {
+    const id = idParam(req);
+    const range = z.object({ from: dateSchema.optional(), to: dateSchema.optional() }).parse(req.query);
+    const vendor = await prisma.vendor.findUnique({ where: { id } });
+    if (!vendor) throw notFound('Vendor');
+    const lines = await prisma.journalLine.findMany({
+        where: { vendorId: id, entry: { date: { gte: range.from, lte: range.to } } },
+        include: {
+            entry: { select: { id: true, entryNo: true, date: true, description: true, reference: true, checkedAt: true } },
+            account: { select: { id: true, code: true, name: true } },
+            project: { select: { id: true, name: true } },
+        },
+        orderBy: [{ entry: { date: 'asc' } }, { entry: { entryNo: 'asc' } }, { lineNo: 'asc' }],
+    });
+    let running = ZERO;
+    const byHead = new Map<string, { account: { id: string; code: string; name: string }; amount: Decimal; count: number }>();
+    const rows = lines.map((l) => {
+        const amount = l.debit.minus(l.credit);
+        running = running.plus(amount);
+        const h = byHead.get(l.accountId) ?? { account: l.account, amount: ZERO, count: 0 };
+        h.amount = h.amount.plus(amount);
+        h.count++;
+        byHead.set(l.accountId, h);
+        return {
+            entryId: l.entry.id, entryNo: l.entry.entryNo, date: l.entry.date, description: l.memo ?? l.entry.description,
+            reference: l.entry.reference, checkedAt: l.entry.checkedAt, account: l.account, project: l.project, amount, balance: running,
+        };
+    });
+    res.json({ vendor, total: running, heads: [...byHead.values()].sort((a, b) => b.amount.cmp(a.amount)), rows });
+});
+
 /* ----------------------------------- bills ---------------------------------- */
 
 export const billsRouter = Router();
@@ -159,7 +194,7 @@ billsRouter.post('/', requirePermission('expenses:write'), async (req, res) => {
         const entry = await postJournalEntry(tx, {
             ...billEntry({
                 billId: created.id, date: body.date, amount: amount.toFixed(2), accountId: account.id, projectId: created.projectId,
-                description: body.description, billNo: created.billNo, paidNowBy: body.payNow?.method ?? null,
+                description: body.description, billNo: created.billNo, paidNowBy: body.payNow?.method ?? null, vendorId: created.vendorId,
             }),
             createdBy: userId,
         });

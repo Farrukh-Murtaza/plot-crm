@@ -195,6 +195,8 @@ export function billEntry(b: {
     description: string;
     billNo: string | null;
     paidNowBy: PaymentMethod | null;
+    /** The supplier: tagged on the cost line for their party ledger. */
+    vendorId?: string | null;
 }): JournalEntryInput {
     return {
         date: b.date,
@@ -203,7 +205,7 @@ export function billEntry(b: {
         sourceType: 'EXPENSE',
         sourceId: b.billId,
         lines: [
-            { accountId: b.accountId, debit: b.amount, projectId: b.projectId },
+            { accountId: b.accountId, debit: b.amount, projectId: b.projectId, vendorId: b.vendorId ?? null },
             {
                 accountCode: b.paidNowBy ? PAYOUT_ACCOUNT_BY_METHOD[b.paidNowBy] : SYSTEM_ACCOUNTS.CONTRACTOR_PAYABLES,
                 credit: b.amount,

@@ -17,6 +17,8 @@ export interface JournalLineInput {
     personId?: string | null;
     propertyId?: string | null;
     projectId?: string | null;
+    /** The contractor / supplier paid, for their party ledger. */
+    vendorId?: string | null;
 }
 
 export interface JournalEntryInput {
@@ -38,6 +40,8 @@ const entryInclude = {
             account: { select: { id: true, code: true, name: true } },
             person: { select: { id: true, name: true } },
             property: { select: { id: true, number: true, block: true } },
+            project: { select: { id: true, name: true } },
+            vendor: { select: { id: true, name: true } },
         },
     },
     reversalOf: { select: { id: true, entryNo: true } },
@@ -148,6 +152,7 @@ export async function postJournalEntry(tx: Tx, input: JournalEntryInput) {
                     personId: line.personId ?? null,
                     propertyId: line.propertyId ?? null,
                     projectId: line.projectId ?? null,
+                    vendorId: line.vendorId ?? null,
                 })),
             },
         },
@@ -194,6 +199,7 @@ export async function reverseJournalEntry(
             personId: l.personId,
             propertyId: l.propertyId,
             projectId: l.projectId,
+            vendorId: l.vendorId,
         })),
     });
 
@@ -244,4 +250,108 @@ export async function listJournalEntries(q: {
         }),
     ]);
     return { total, page: q.page, pageSize: q.pageSize, items: await withCreatorNames(items) };
+}
+
+/* -------------------------------------------------------------------------- */
+/*                           TALLYING (PREV / NEXT)                           */
+/* -------------------------------------------------------------------------- */
+
+/** The list a voucher was opened from: a ledger, a party ledger, a project, or the vouchers list. */
+export interface VoucherContext {
+    accountId?: string;
+    vendorId?: string;
+    projectId?: string;
+    sourceType?: JournalSource;
+    from?: Date;
+    to?: Date;
+    /** Only entries not yet ticked as checked. */
+    unchecked?: boolean;
+}
+
+const contextWhere = (c: VoucherContext): Prisma.JournalEntryWhereInput => ({
+    sourceType: c.sourceType,
+    date: c.from || c.to ? { gte: c.from, lte: c.to } : undefined,
+    ...(c.unchecked && { checkedAt: null }),
+    ...((c.accountId || c.vendorId || c.projectId) && {
+        lines: { some: { accountId: c.accountId, vendorId: c.vendorId, projectId: c.projectId } },
+    }),
+});
+
+/**
+ * Previous and next voucher in the same list, in ledger order (date, then
+ * voucher no.), and where this one sits in it: "12 of 41".
+ */
+export async function voucherNeighbors(id: string, c: VoucherContext) {
+    const entry = await prisma.journalEntry.findUnique({ where: { id }, select: { date: true, entryNo: true } });
+    if (!entry) throw notFound('Journal entry');
+    const base = contextWhere(c);
+    const before: Prisma.JournalEntryWhereInput = { OR: [{ date: { lt: entry.date } }, { date: entry.date, entryNo: { lt: entry.entryNo } }] };
+    const after: Prisma.JournalEntryWhereInput = { OR: [{ date: { gt: entry.date } }, { date: entry.date, entryNo: { gt: entry.entryNo } }] };
+    const pick = { id: true, entryNo: true, date: true } as const;
+    const [prev, next, earlier, total] = await prisma.$transaction([
+        prisma.journalEntry.findFirst({ where: { AND: [base, before] }, orderBy: [{ date: 'desc' }, { entryNo: 'desc' }], select: pick }),
+        prisma.journalEntry.findFirst({ where: { AND: [base, after] }, orderBy: [{ date: 'asc' }, { entryNo: 'asc' }], select: pick }),
+        prisma.journalEntry.count({ where: { AND: [base, before] } }),
+        prisma.journalEntry.count({ where: base }),
+    ]);
+    const inList = (await prisma.journalEntry.count({ where: { AND: [base, { id }] } })) > 0;
+    return { prev, next, position: inList ? earlier + 1 : null, total };
+}
+
+/** Tick (or untick) a voucher as checked while tallying. */
+export async function setChecked(id: string, checked: boolean, userName: string) {
+    if (!(await prisma.journalEntry.findUnique({ where: { id }, select: { id: true } }))) throw notFound('Journal entry');
+    return prisma.journalEntry.update({
+        where: { id },
+        data: checked ? { checkedAt: new Date(), checkedBy: userName } : { checkedAt: null, checkedBy: null },
+        select: { id: true, checkedAt: true, checkedBy: true },
+    });
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              BULK CASH BOOK                                */
+/* -------------------------------------------------------------------------- */
+
+export interface CashBookRow {
+    date: Date;
+    /** The head (expense or work account) debited. */
+    accountId: string;
+    /** Where the money came from: Cash in Hand, a bank account… (credited). */
+    paidFromId: string;
+    amount: string;
+    description: string;
+    reference?: string;
+    projectId?: string;
+    vendorId?: string;
+}
+
+/**
+ * The day's cash book in one go: one voucher per row (like the audit book),
+ * all saved together or none at all. A problem is reported with its row number.
+ */
+export async function postCashBook(rows: CashBookRow[], createdBy: string) {
+    return prisma.$transaction(async (tx) => {
+        const out: { row: number; id: string; entryNo: number }[] = [];
+        for (const [i, r] of rows.entries()) {
+            try {
+                const e = await postJournalEntry(tx, {
+                    date: r.date,
+                    description: r.description,
+                    reference: r.reference || null,
+                    sourceType: 'MANUAL',
+                    createdBy,
+                    lines: [
+                        { accountId: r.accountId, debit: r.amount, projectId: r.projectId ?? null, vendorId: r.vendorId ?? null, memo: r.description },
+                        // The payee goes on the head line only, so their party ledger counts each payment once.
+                        { accountId: r.paidFromId, credit: r.amount, projectId: r.projectId ?? null },
+                    ],
+                });
+                out.push({ row: i + 1, id: e.id, entryNo: e.entryNo });
+            } catch (err) {
+                if (err instanceof Error) throw unprocessable(`Row ${i + 1}: ${err.message.replace(/^Line \d+: /, '')}`);
+                throw err;
+            }
+        }
+        return out;
+    }, { timeout: 60_000 });
 }
