@@ -44,6 +44,21 @@ export const parseAmount = (raw: string): string | null => {
     return MONEY.test(s) && Number(s) > 0 ? s : null;
 };
 
+/**
+ * A bill / invoice number, or null: "INV-2041", "Bill # 45", "Inv no. 77",
+ * "#5521", or a code like "QA-INV-9" / "AB/22/104" (letters and digits joined
+ * by - or /, no spaces). Plain numbers are left alone: they're amounts or codes.
+ */
+export const parseBillNo = (raw: string): string | null => {
+    const s = raw.trim();
+    if (!s || s.length > 60) return null;
+    const prefixed = /^(?:bill|inv(?:oice)?|receipt|slip|challan|ref)\s*(?:no\.?|number|#)?\s*[:#.-]?\s*([a-z0-9][a-z0-9/-]*)$/i.exec(s);
+    if (prefixed && /\d/.test(prefixed[1]!)) return s;
+    if (/^#\s*[a-z0-9][a-z0-9/-]*$/i.test(s) && /\d/.test(s)) return s.replace(/^#\s*/, '');
+    if (/^(?=.*\d)(?=.*[a-z])[a-z0-9]+(?:[-/][a-z0-9]+)+$/i.test(s) && s.length <= 30) return s;
+    return null;
+};
+
 export const isMoney = (s: string) => MONEY.test(s.trim()) && Number(s) > 0;
 
 export interface MatchOption {

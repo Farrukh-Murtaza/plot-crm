@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle, ClipboardPaste, Plus, Receipt, Trash2 } from 'lucide-react';
+import { CheckCircle, ClipboardPaste, FileSpreadsheet, Plus, Receipt, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, Select, Textarea, TextField } from '../../components/ui';
 import { useAccounts } from '../../api/accounting';
@@ -9,7 +9,8 @@ import { errorMessage } from '../../api/client';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../constants/payment';
 import { todayISO } from '../../utils/helper';
 import { entryNo, formatAmount } from '../../utils/accounting';
-import { guessOption, isMoney, matchOption, parseAmount, parseDate, parseTsv, type MatchOption } from '../../utils/bulk';
+import { guessOption, isMoney, matchOption, parseAmount, parseBillNo, parseDate, parseTsv, type MatchOption } from '../../utils/bulk';
+import { downloadWorkbook } from '../../utils/xlsx';
 import { isSpendAccount } from '../../utils/expenses';
 
 /** How a row was paid: a payment method, or owed to the vendor. */
@@ -105,6 +106,8 @@ export const BulkExpenses = () => {
         for (const cells of parseTsv(pasteText)) {
             const row = blank(todayISO());
             const leftover: string[] = [];
+            /** Head / vendor names: used as the description only when the row has no text of its own. */
+            const named: string[] = [];
             let dated = false;
             let paid = false;
             for (const cell of cells) {
@@ -115,15 +118,17 @@ export const BulkExpenses = () => {
                 if (amount) { row.amount = amount; continue; }
                 const by = !paid && paidByOf(cell);
                 if (by) { row.paidBy = by; paid = true; continue; }
+                const billNo = !row.billNo && parseBillNo(cell);
+                if (billNo) { row.billNo = billNo.slice(0, 60); continue; }
                 const head = !row.accountId && matchOption(cell, headOptions);
-                if (head) { row.accountId = head; if (!/^\d{4}$/.test(cell)) leftover.push(cell); continue; }
+                if (head) { row.accountId = head; if (!/^\d{4}$/.test(cell)) named.push(cell); continue; }
                 const vendor = !row.vendorId && matchOption(cell, vendorOptions);
-                if (vendor) { row.vendorId = vendor; leftover.push(cell); continue; }
+                if (vendor) { row.vendorId = vendor; named.push(cell); continue; }
                 const project = !row.projectId && matchOption(cell, projectOptions);
                 if (project) { row.projectId = project; continue; }
                 leftover.push(cell);
             }
-            row.description = leftover.join(' · ').slice(0, 300);
+            row.description = (leftover.length ? leftover : named).join(' · ').slice(0, 300);
             if (!row.accountId && row.description) {
                 const guess = guessOption(row.description, headNames);
                 if (guess) { row.accountId = guess; row.guessed = true; }
@@ -168,6 +173,57 @@ export const BulkExpenses = () => {
         );
     };
 
+    /** A sample workbook to fill in: example rows using this office's own heads and vendors, plus the lists to pick from. */
+    const downloadSample = () => {
+        const spend = accounts.filter(isSpendAccount);
+        // Pick heads by what they're called, so the examples fit this office's chart of accounts.
+        const head = (...names: RegExp[]) => {
+            const a = names.map((re) => spend.find((x) => re.test(x.name))).find(Boolean) ?? spend.find((x) => x.type === 'EXPENSE') ?? spend[0];
+            return a ? `${a.code} ${a.name}` : '';
+        };
+        const active = vendors.filter((v) => v.isActive);
+        const vendor = (i: number) => active[i % Math.max(active.length, 1)]?.name ?? '';
+        const project = projects[0]?.name ?? '';
+        const day = (offset: number) => {
+            const d = new Date();
+            d.setDate(d.getDate() - offset);
+            return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        };
+        downloadWorkbook('bulk-expenses-sample', [
+            {
+                name: 'Expenses',
+                header: ['Date', 'Description', 'Spent on', 'Vendor', 'Project', 'Paid by', 'Bill no.', 'Amount'],
+                rows: [
+                    [day(3), 'Electricity bill November', head(/^electricity bill/i, /electric/i), '', '', 'Bank', '', 41180],
+                    [day(3), 'Diesel for generator', head(/diesel|fuel|generator/i, /misc/i), '', '', 'Cash', '', 12500],
+                    [day(2), 'Cement 200 bags', head(/^roads?$/i, /development|works/i), vendor(0), project, 'Credit', 'INV-2041', 310000],
+                    [day(2), 'Labour payment, road work', head(/^roads?$/i, /development|works/i), vendor(1), project, 'Cash', '', 50000],
+                    [day(1), 'Office stationery', head(/stationery|office supplies/i, /misc/i), '', '', 'Cash', '', 2350],
+                    [day(1), 'Security guard salary', head(/security/i, /salar/i), '', '', 'Cheque', 'CHQ-118', 35000],
+                ],
+            },
+            {
+                name: 'How to fill',
+                header: ['Column', 'What to write'],
+                rows: [
+                    ['Date', 'Like 08 Dec 2026 or 08/12/2026 (day first).'],
+                    ['Description', 'What the money was for. Needed on every row.'],
+                    ['Spent on', 'The head, by code and/or name, e.g. "5310 Electricity Bills" or "5310". See the Heads sheet. Leave empty to have one guessed from the description.'],
+                    ['Vendor', 'Optional, except for Credit rows. Name as on the Vendors sheet.'],
+                    ['Project', 'Optional. Name as on the Projects sheet.'],
+                    ['Paid by', 'Cash, Bank, Cheque, Online, or Credit (owed to the vendor, paid later).'],
+                    ['Bill no.', 'Optional, e.g. INV-2041, Bill # 45, CHQ-118.'],
+                    ['Amount', 'In rupees, e.g. 12500 or 12,500.'],
+                    ['', ''],
+                    ['How to use', 'Replace the example rows with yours, select them in Excel (without the header), copy, and paste into "Paste from Excel" on the Bulk Entry page. Check the rows, then press Record.'],
+                ],
+            },
+            { name: 'Heads', header: ['Code', 'Name'], rows: spend.map((a) => [a.code, a.name]) },
+            { name: 'Vendors', header: ['Name', 'Category'], rows: active.map((v) => [v.name, v.category ?? '']) },
+            { name: 'Projects', header: ['Name'], rows: projects.map((p) => [p.name]) },
+        ]);
+    };
+
     const sel = (opts: MatchOption[]) => opts.map((o) => ({ value: o.value, label: o.label }));
 
     return (
@@ -178,9 +234,14 @@ export const BulkExpenses = () => {
                     is right. "On credit" rows show as owed to the vendor until paid. Paste rows straight from Excel: dates, amounts, heads, vendors
                     and "cash / bank / credit" are recognised.
                 </p>
-                <Button variant="secondary" className="flex shrink-0 items-center gap-2" onClick={() => setPasting(true)}>
-                    <ClipboardPaste size={16} /> Paste from Excel
-                </Button>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button variant="ghost" className="flex items-center gap-2" onClick={downloadSample} title="An Excel sheet with example rows, your heads, vendors and projects">
+                        <FileSpreadsheet size={16} /> Sample sheet
+                    </Button>
+                    <Button variant="secondary" className="flex items-center gap-2" onClick={() => setPasting(true)}>
+                        <ClipboardPaste size={16} /> Paste from Excel
+                    </Button>
+                </div>
             </div>
 
             {done && (
@@ -313,10 +374,18 @@ export const BulkExpenses = () => {
                 <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">
                         Copy the rows in Excel or Google Sheets and paste them here. Any column order works: a date, an amount and a description
-                        are enough. A head (e.g. "Electricity Bills" or "5310"), vendor, project, and "Cash", "Bank" or "Credit" in a column are
-                        picked up too. Where no head is named, one is guessed from the description and marked for you to check.
+                        are enough. A head (e.g. "Electricity Bills" or "5310"), vendor, project, a bill no. (e.g. "INV-2041" or "Bill # 45") and
+                        "Cash", "Bank" or "Credit" in a column are picked up too. Where no head is named, one is guessed from the description and
+                        marked for you to check.
                     </p>
-                    <Textarea rows={10} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder={'08/12/2026\tDiesel for generator\t12,500\tCash\n08/12/2026\tCement 200 bags\t310,000\tCredit\tAl-Madina Builders'} />
+                    <p className="text-sm">
+                        Not sure how to lay it out?{' '}
+                        <button type="button" onClick={downloadSample} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                            <FileSpreadsheet size={14} /> Download the sample sheet
+                        </button>
+                        , fill it in, and copy the rows from there.
+                    </p>
+                    <Textarea rows={10} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder={'08/12/2026\tDiesel for generator\t12,500\tCash\n08/12/2026\tCement 200 bags\t310,000\tCredit\tAl-Madina Builders\tINV-2041'} />
                     <div className="flex gap-3 border-t border-border pt-4">
                         <Button type="button" variant="secondary" className="flex-1" onClick={() => setPasting(false)}>Cancel</Button>
                         <Button type="button" className="flex-1" onClick={applyPaste} disabled={!pasteText.trim()}>Add rows</Button>
