@@ -566,6 +566,8 @@ model Settings {
   duesRatePerMarla       Decimal         @default(0) @db.Decimal(14, 2)
   /// Day of the month dues are due (1–28).
   duesDueDay             Int             @default(10)
+  /// Printed on dues bills: how and where to pay (bank details, office, last date).
+  billNote               String          @default("")
   /// Public website contact details. WhatsApp can be the same number as the phone.
   companyWhatsapp        String          @default("")
   companyAddressUr       String          @default("")

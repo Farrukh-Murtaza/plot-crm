@@ -21,6 +21,8 @@ const SettingsBody = z.object({
     receiptPrefix: z.string().trim().max(10).default(''),
     duesRatePerMarla: moneySchema.default('0'),
     duesDueDay: z.number().int().min(1).max(28).default(10),
+    /** Printed on dues bills. Left out = unchanged. */
+    billNote: z.string().trim().max(600).optional(),
 });
 
 const DEFAULTS = {

@@ -3,6 +3,9 @@ import { Decimal, ZERO } from '../../lib/money.js';
 import { conflict, notFound, unprocessable } from '../../lib/errors.js';
 import { postJournalEntry, reverseJournalEntry } from '../journal/journal.service.js';
 import { duesRunEntry } from '../posting/postingRules.js';
+import { sendMail } from '../../lib/mailer.js';
+import { logoForPdf } from '../website/branding.js';
+import { duesBillsFileName, renderDuesBills, type BillCompany } from './duesBill.js';
 
 const plotLabel = (p: { block: string; number: string }) => (p.block ? `${p.block}-${p.number}` : p.number);
 
@@ -145,4 +148,129 @@ export async function duesByPlot(propertyIds?: string[]) {
             months,
         };
     });
+}
+
+/** One plot's bill for a billed month: the charge, earlier unpaid months, and what's payable now. */
+export interface DuesBill {
+    billNo: string;
+    period: string;
+    dueDate: Date;
+    ratePerMarla: Decimal;
+    charge: Decimal;
+    /** Already paid toward this month (dues are settled oldest first). */
+    paidOnCharge: Decimal;
+    arrears: { period: string; amount: Decimal }[];
+    /** Paid beyond everything billed so far. */
+    advance: Decimal;
+    total: Decimal;
+    plot: { id: string; number: string; block: string; street: string; size: string; project: string | null };
+    owner: { title: string; name: string; fatherHusband: string; fatherHusbandName: string; cnic: string; phone: string; email: string | null };
+}
+
+/** Bills for a run, in plot order; `propertyIds` limits it to those plots. Balances are as of today. */
+export async function billsForRun(runId: string, propertyIds?: string[]): Promise<{ run: { id: string; period: string }; bills: DuesBill[] }> {
+    const run = await prisma.duesRun.findUnique({ where: { id: runId } });
+    if (!run) throw notFound('Billing run');
+    const charges = await prisma.duesCharge.findMany({
+        where: { runId, ...(propertyIds?.length && { propertyId: { in: propertyIds } }) },
+        include: { property: { include: { project: { select: { name: true } } } }, person: true },
+    });
+    const positions = new Map((await duesByPlot(charges.map((c) => c.propertyId))).map((r) => [r.propertyId, r]));
+    const bills = charges.map((c): DuesBill => {
+        const pos = positions.get(c.propertyId);
+        const upTo = (pos?.months ?? []).filter((m) => m.period <= run.period);
+        const thisMonth = upTo.find((m) => m.period === run.period);
+        const arrears = upTo
+            .filter((m) => m.period < run.period && m.amount.gt(m.paid))
+            .map((m) => ({ period: m.period, amount: m.amount.minus(m.paid) }));
+        const total = upTo.reduce((s, m) => s.plus(m.amount.minus(m.paid)), ZERO);
+        const p = c.property;
+        return {
+            billNo: `DB-${run.period}-${plotLabel(p)}`,
+            period: run.period,
+            dueDate: run.dueDate,
+            ratePerMarla: run.ratePerMarla,
+            charge: c.amount,
+            paidOnCharge: thisMonth?.paid ?? ZERO,
+            arrears,
+            advance: pos && pos.balance.lt(0) ? pos.balance.negated() : ZERO,
+            total,
+            plot: { id: p.id, number: p.number, block: p.block, street: p.street, size: String(p.size), project: p.project?.name ?? null },
+            owner: {
+                title: c.person.title, name: c.person.name, fatherHusband: c.person.fatherHusband, fatherHusbandName: c.person.fatherHusbandName,
+                cnic: c.person.cnic, phone: c.person.phone, email: c.person.email || null,
+            },
+        };
+    });
+    bills.sort((a, b) => a.plot.block.localeCompare(b.plot.block) || a.plot.number.localeCompare(b.plot.number, undefined, { numeric: true }));
+    return { run: { id: run.id, period: run.period }, bills };
+}
+
+async function billCompany(): Promise<BillCompany> {
+    const s = await prisma.settings.findUnique({ where: { id: 1 } });
+    return {
+        name: s?.companyName || 'Housing Society',
+        address: s?.companyAddress ?? '',
+        phone: s?.companyPhone ?? '',
+        email: s?.companyEmail ?? '',
+        note: s?.billNote ?? '',
+    };
+}
+
+/** The bills of a run as one PDF (two to an A4 page). */
+export async function duesBillsPdf(runId: string, propertyIds?: string[]) {
+    const { run, bills } = await billsForRun(runId, propertyIds);
+    const pdf = await renderDuesBills(bills, await billCompany(), await logoForPdf());
+    return { pdf, fileName: duesBillsFileName(run.period, bills.length === 1 ? bills[0] : undefined) };
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * Emails each owner their own bill (owners without an email are listed so
+ * their bills can be printed). Stops at the first email server error and
+ * reports what was sent before it.
+ */
+export async function emailDuesBills(runId: string, propertyIds: string[] | undefined, sentBy: string) {
+    const { run, bills } = await billsForRun(runId, propertyIds);
+    const company = await billCompany();
+    const logo = await logoForPdf();
+    const month = `${MONTH_NAMES[Number(run.period.slice(5)) - 1]} ${run.period.slice(0, 4)}`;
+    const who = (b: DuesBill) => ({ propertyId: b.plot.id, plot: plotLabel(b.plot), owner: b.owner.name });
+    const sent: (ReturnType<typeof who> & { to: string })[] = [];
+    const noEmail = bills.filter((b) => !b.owner.email).map(who);
+    let failed: (ReturnType<typeof who> & { error: string }) | null = null;
+
+    for (const b of bills.filter((x) => x.owner.email)) {
+        const pdf = await renderDuesBills([b], company, logo);
+        const payable = b.total.lt(0) ? 0 : Number(b.total);
+        const text = [
+            `Dear ${b.owner.title} ${b.owner.name},`,
+            '',
+            `Your maintenance dues bill for ${month} (Plot ${plotLabel(b.plot)}) is attached.`,
+            payable ? `Amount payable: Rs ${payable.toLocaleString('en-US')}, due by ${b.dueDate.toISOString().slice(0, 10)}.` : 'This month is already covered by your payments.',
+            ...(company.note ? ['', company.note] : []),
+            '',
+            'Regards,',
+            company.name,
+            ...([company.phone, company.email].filter(Boolean).length ? [[company.phone, company.email].filter(Boolean).join(' · ')] : []),
+        ].join('\n');
+        const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+        try {
+            await sendMail({
+                to: b.owner.email!,
+                subject: `Dues bill ${month}, Plot ${plotLabel(b.plot)} - ${company.name}`,
+                text,
+                html: text.split('\n').map((line) => (line ? `<p style="margin:0 0 4px">${esc(line)}</p>` : '<br>')).join(''),
+                replyTo: company.email || undefined,
+                attachments: [{ filename: duesBillsFileName(run.period, b), content: pdf, contentType: 'application/pdf' }],
+            });
+        } catch (err) {
+            failed = { ...who(b), error: err instanceof Error ? err.message : 'Email failed' };
+            break;
+        }
+        await prisma.note.create({ data: { propertyId: b.plot.id, content: `${month} dues bill ${b.billNo} emailed to ${b.owner.email}.`, createdBy: sentBy } });
+        sent.push({ ...who(b), to: b.owner.email! });
+    }
+    return { period: run.period, sent, noEmail, failed };
 }

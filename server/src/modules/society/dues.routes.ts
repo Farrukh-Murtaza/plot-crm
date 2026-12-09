@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { idParam } from '../../lib/params.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
-import { duesByPlot, previewRun, runBilling, undoRun } from './dues.service.js';
+import { duesBillsPdf, duesByPlot, emailDuesBills, previewRun, runBilling, undoRun } from './dues.service.js';
+import { sendPdf } from '../payments/payments.routes.js';
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Month as YYYY-MM');
 
@@ -29,6 +30,27 @@ duesRouter.post('/runs', requirePermission('billing:write'), async (req, res) =>
 duesRouter.post('/runs/:id/undo', requirePermission('billing:write'), async (req, res) => {
     await undoRun(idParam(req), currentUser(req).id, new Date(new Date().toISOString().slice(0, 10)));
     res.status(204).end();
+});
+
+const BillPlots = z.object({
+    /** One id, or several separated by commas. */
+    propertyIds: z.string().optional().transform((v) => (v ? v.split(',').filter(Boolean) : undefined)),
+    propertyId: z.string().optional(),
+    download: z.stringbool().optional(),
+});
+
+/** A month's bills as one PDF, two to an A4 page. `?propertyId=` or `?propertyIds=a,b` for some plots only. */
+duesRouter.get('/runs/:id/bills.pdf', requirePermission('payments:read'), async (req, res) => {
+    const q = BillPlots.parse(req.query);
+    const ids = q.propertyIds ?? (q.propertyId ? [q.propertyId] : undefined);
+    const { pdf, fileName } = await duesBillsPdf(idParam(req), ids);
+    sendPdf(res, pdf, fileName, !!q.download);
+});
+
+/** Emails each owner their bill; owners without an email come back in `noEmail` so their bills can be printed. */
+duesRouter.post('/runs/:id/email', requirePermission('billing:write'), async (req, res) => {
+    const { propertyIds } = z.object({ propertyIds: z.array(z.string().min(1)).max(5000).optional() }).parse(req.body ?? {});
+    res.json(await emailDuesBills(idParam(req), propertyIds, currentUser(req).name));
 });
 
 /** Plots that owe dues (or all plots with dues history: ?all=true), with owner, largest first. */
