@@ -106,7 +106,7 @@ authRouter.post('/logout', async (req, res) => {
 });
 
 authRouter.get('/me', authenticate, async (req, res) => {
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: currentUser(req).id } });
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: currentUser(req).id }, include: { role: true } });
     res.json(publicUser(user));
 });
 

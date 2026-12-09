@@ -63,7 +63,7 @@ customersRouter.get('/duplicates', requirePermission('customers:read'), async (_
 });
 
 /** Keeps :id and folds `fromId` into it: plots, payments and ledger balances move over. */
-customersRouter.post('/:id/merge', requirePermission('customers:write'), async (req, res) => {
+customersRouter.post('/:id/merge', requirePermission('customers:merge'), async (req, res) => {
     const { fromId } = z.object({ fromId: z.string().min(1).max(64) }).parse(req.body);
     res.json(await mergeCustomers(idParam(req), fromId, currentUser(req).id));
 });
@@ -106,7 +106,7 @@ customersRouter.patch('/:id', requirePermission('customers:write'), async (req, 
 });
 
 /** Only a customer with no history can be deleted; anyone else should be set to inactive. */
-customersRouter.delete('/:id', requirePermission('customers:write'), async (req, res) => {
+customersRouter.delete('/:id', requirePermission('customers:delete'), async (req, res) => {
     const person = await prisma.person.findUnique({
         where: { id: idParam(req) },
         include: {

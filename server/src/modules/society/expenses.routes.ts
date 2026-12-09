@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { Decimal, ZERO, dateSchema, moneySchema } from '../../lib/money.js';
 import { notFound, unprocessable } from '../../lib/errors.js';
 import { idParam } from '../../lib/params.js';
-import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
+import { authenticate, currentUser, requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { postJournalEntry } from '../journal/journal.service.js';
 import { billEntry, billPaymentEntry } from '../posting/postingRules.js';
 import { PAYMENT_METHODS } from '../payments/payments.routes.js';
@@ -71,7 +71,7 @@ export const vendorsRouter = Router();
 vendorsRouter.use(authenticate);
 
 /** Vendors with what the society still owes each, and everything booked against them. */
-vendorsRouter.get('/', requirePermission('accounts:read'), async (_req, res) => {
+vendorsRouter.get('/', requireAnyPermission('expenses:read', 'expenses:write', 'journal:write', 'accounts:read'), async (_req, res) => {
     const [vendors, bills, paid, booked] = await Promise.all([
         prisma.vendor.findMany({ orderBy: { name: 'asc' } }),
         prisma.bill.groupBy({ by: ['vendorId'], where: { vendorId: { not: null } }, _sum: { amount: true }, _count: { _all: true } }),
@@ -92,11 +92,11 @@ vendorsRouter.get('/', requirePermission('accounts:read'), async (_req, res) => 
     }));
 });
 
-vendorsRouter.post('/', requirePermission('expenses:write'), async (req, res) => {
+vendorsRouter.post('/', requirePermission('vendors:manage'), async (req, res) => {
     res.status(201).json(await prisma.vendor.create({ data: VendorBody.parse(req.body) }));
 });
 
-vendorsRouter.patch('/:id', requirePermission('expenses:write'), async (req, res) => {
+vendorsRouter.patch('/:id', requirePermission('vendors:manage'), async (req, res) => {
     res.json(await prisma.vendor.update({ where: { id: idParam(req) }, data: VendorBody.partial().parse(req.body) }));
 });
 
@@ -104,7 +104,7 @@ vendorsRouter.patch('/:id', requirePermission('expenses:write'), async (req, res
  * A payee's party ledger: every amount booked against them, across all heads
  * (Masjid, Roads, File Work…), with totals per head.
  */
-vendorsRouter.get('/:id/ledger', requirePermission('accounts:read'), async (req, res) => {
+vendorsRouter.get('/:id/ledger', requireAnyPermission('expenses:read', 'accounts:read'), async (req, res) => {
     const id = idParam(req);
     const range = z.object({ from: dateSchema.optional(), to: dateSchema.optional() }).parse(req.query);
     const vendor = await prisma.vendor.findUnique({ where: { id } });
@@ -140,7 +140,7 @@ vendorsRouter.get('/:id/ledger', requirePermission('accounts:read'), async (req,
 export const billsRouter = Router();
 billsRouter.use(authenticate);
 
-billsRouter.get('/', requirePermission('accounts:read'), async (req, res) => {
+billsRouter.get('/', requireAnyPermission('expenses:read', 'accounts:read'), async (req, res) => {
     const q = BillQuery.parse(req.query);
     const where: Prisma.BillWhereInput = {
         vendorId: q.vendorId,
@@ -166,7 +166,7 @@ billsRouter.get('/', requirePermission('accounts:read'), async (req, res) => {
     });
 });
 
-billsRouter.get('/:id', requirePermission('accounts:read'), async (req, res) => {
+billsRouter.get('/:id', requireAnyPermission('expenses:read', 'accounts:read'), async (req, res) => {
     const bill = await prisma.bill.findUnique({ where: { id: idParam(req) }, include: billInclude });
     if (!bill) throw notFound('Bill');
     res.json(withBalance(bill));

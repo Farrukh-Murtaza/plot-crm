@@ -10,10 +10,22 @@ import { CHART_OF_ACCOUNTS, NORMAL_BALANCE, ROOT_TYPES, type CoaNode } from './c
 import { PLOTS, PLOT_CATEGORIES, PLOT_STATUS } from './data/plots.js';
 import { hashPassword } from '../lib/crypto.js';
 import { passwordSchema } from '../modules/auth/passwordPolicy.js';
+import { ADMIN_ROLE, DEFAULT_ROLES } from '../auth/permissions.js';
+
+/** The ready-made roles. Existing ones are left alone, so the admin's changes are kept. */
+async function seedRoles() {
+    let added = 0;
+    for (const r of DEFAULT_ROLES) {
+        if (await prisma.role.findUnique({ where: { key: r.key } })) continue;
+        await prisma.role.create({ data: { ...r, permissions: [...r.permissions] } });
+        added++;
+    }
+    return added;
+}
 
 /** Creates the first admin from SEED_ADMIN_* env vars, only if no admin exists yet. */
 async function seedAdmin() {
-    if (await prisma.user.count({ where: { role: 'ADMIN' } })) return 'already exists';
+    if (await prisma.user.count({ where: { role: { key: ADMIN_ROLE } } })) return 'already exists';
     const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
     const password = process.env.SEED_ADMIN_PASSWORD;
     if (!email || !password) return 'skipped: set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD in .env and re-run';
@@ -22,7 +34,7 @@ async function seedAdmin() {
         data: {
             name: process.env.SEED_ADMIN_NAME?.trim() || 'Administrator',
             email,
-            role: 'ADMIN',
+            role: { connect: { key: ADMIN_ROLE } },
             passwordHash: await hashPassword(password),
             mustChangePassword: true, // the seed password lives in .env: force a change at first login
         },
@@ -101,6 +113,7 @@ async function main() {
     const plots = await seedPlots();
     console.log(`Plots: ${plots} added (${PLOTS.length - plots} already existed)`);
 
+    console.log(`Roles: ${await seedRoles()} added`);
     console.log(`Admin user: ${await seedAdmin()}`);
 }
 

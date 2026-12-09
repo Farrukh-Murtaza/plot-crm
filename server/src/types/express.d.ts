@@ -1,4 +1,4 @@
-import type { UserRole } from '../generated/prisma/client.js';
+import type { Permission } from '../auth/permissions.js';
 
 declare global {
     namespace Express {
@@ -7,7 +7,12 @@ declare global {
             user?: {
                 id: string;
                 name: string;
-                role: UserRole;
+                /** STAFF or CUSTOMER: which side of the app this login belongs to. */
+                kind: 'STAFF' | 'CUSTOMER';
+                isAdmin: boolean;
+                roleId: string;
+                roleName: string;
+                permissions: readonly Permission[];
                 personId: string | null;
                 mustChangePassword: boolean;
             };

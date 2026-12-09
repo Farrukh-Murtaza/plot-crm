@@ -19,7 +19,7 @@ const out = (r: Row) => ({ ...(r.config as object), id: r.id, name: r.name, type
 
 /** Report layouts saved from the Reports page, shared by all staff. */
 export const savedReportsRouter = Router();
-savedReportsRouter.use(authenticate, requirePermission('reports:read'));
+savedReportsRouter.use(authenticate, requirePermission('reports:portfolio'));
 
 savedReportsRouter.get('/', async (_req, res) => {
     res.json((await prisma.savedReport.findMany({ orderBy: { createdAt: 'desc' } })).map(out));

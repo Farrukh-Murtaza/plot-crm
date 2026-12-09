@@ -19,13 +19,13 @@ const Query = z.object({
 
 /** The audit trail, newest first. Admins only. */
 export const auditRouter = Router();
-auditRouter.use(authenticate, requirePermission('users:manage'));
+auditRouter.use(authenticate, requirePermission('audit:read'));
 
 auditRouter.get('/', async (req, res) => {
     const q = Query.parse(req.query);
     const to = q.to && new Date(q.to.getTime() + 24 * 60 * 60 * 1000);
     const customerIds = q.who
-        ? (await prisma.user.findMany({ where: { role: 'CUSTOMER' }, select: { id: true } })).map((u) => u.id)
+        ? (await prisma.user.findMany({ where: { role: { kind: 'CUSTOMER' } }, select: { id: true } })).map((u) => u.id)
         : [];
     const byWho = q.who === 'customers'
         ? { userId: { in: customerIds } }

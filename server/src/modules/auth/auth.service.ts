@@ -1,11 +1,11 @@
-import type { OtpChannel, User } from '../../generated/prisma/client.js';
+import type { OtpChannel, Role, User } from '../../generated/prisma/client.js';
 import { prisma, type Tx } from '../../lib/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError, badRequest } from '../../lib/errors.js';
 import { DUMMY_PASSWORD_HASH, hashPassword, randomOtp, randomToken, safeEqualHex, sha256, verifyPassword } from '../../lib/crypto.js';
 import { normalizePhone } from '../../lib/phone.js';
 import { signAccessToken } from '../../auth/tokens.js';
-import { ROLE_PERMISSIONS } from '../../auth/permissions.js';
+import { ADMIN_ROLE, permissionsOf } from '../../auth/permissions.js';
 import { sendOtp } from './otpSender.js';
 
 const MAX_FAILED_LOGINS = 5;
@@ -26,26 +26,32 @@ export interface ClientInfo {
 export function findUserByIdentifier(identifier: string) {
     const value = identifier.trim();
     return value.includes('@')
-        ? prisma.user.findUnique({ where: { email: value.toLowerCase() } })
-        : prisma.user.findUnique({ where: { phone: normalizePhone(value) } });
+        ? prisma.user.findUnique({ where: { email: value.toLowerCase() }, include: { role: true } })
+        : prisma.user.findUnique({ where: { phone: normalizePhone(value) }, include: { role: true } });
 }
 
-export function publicUser(user: Pick<User, 'id' | 'name' | 'email' | 'phone' | 'role' | 'personId' | 'mustChangePassword'>) {
+type UserWithRole = User & { role: Role };
+
+/** What the web app gets about the signed-in user. `role` is STAFF or CUSTOMER; `roleName` is the role's own name. */
+export function publicUser(user: Pick<UserWithRole, 'id' | 'name' | 'email' | 'phone' | 'personId' | 'mustChangePassword' | 'role'>) {
     return {
         id: user.id,
         name: user.name,
         email: user.email,
         phone: user.phone,
-        role: user.role,
+        role: user.role.kind,
+        roleId: user.role.id,
+        roleName: user.role.name,
+        isAdmin: user.role.key === ADMIN_ROLE,
         personId: user.personId,
         mustChangePassword: user.mustChangePassword,
-        permissions: ROLE_PERMISSIONS[user.role],
+        permissions: permissionsOf(user.role),
     };
 }
 
 /* --------------------------------- sessions -------------------------------- */
 
-async function issueSession(user: User, opts: { rememberMe: boolean; client: ClientInfo; expiresAt?: Date }, db: Tx | typeof prisma = prisma) {
+async function issueSession(user: UserWithRole, opts: { rememberMe: boolean; client: ClientInfo; expiresAt?: Date }, db: Tx | typeof prisma = prisma) {
     const refreshToken = randomToken();
     const expiresAt = opts.expiresAt ?? new Date(Date.now() + (opts.rememberMe ? env.REFRESH_TOKEN_TTL_DAYS : 1) * DAY_MS);
     const record = await db.refreshToken.create({
@@ -57,7 +63,7 @@ async function issueSession(user: User, opts: { rememberMe: boolean; client: Cli
             ip: opts.client.ip,
         },
     });
-    const access = await signAccessToken({ sub: user.id, role: user.role });
+    const access = await signAccessToken({ sub: user.id });
     return {
         accessToken: access.token,
         expiresIn: access.expiresIn,
@@ -95,6 +101,7 @@ export async function login(input: { identifier: string; password: string; remem
     const updated = await prisma.user.update({
         where: { id: user.id },
         data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
+        include: { role: true },
     });
     return issueSession(updated, { rememberMe: input.rememberMe, client });
 }
@@ -105,7 +112,7 @@ export async function login(input: { identifier: string; password: string; remem
  */
 export async function refreshSession(refreshToken: string, client: ClientInfo) {
     const expired = new AppError(401, 'Session expired, please sign in again');
-    const record = await prisma.refreshToken.findUnique({ where: { tokenHash: sha256(refreshToken) }, include: { user: true } });
+    const record = await prisma.refreshToken.findUnique({ where: { tokenHash: sha256(refreshToken) }, include: { user: { include: { role: true } } } });
     if (!record) throw expired;
 
     if (record.revokedAt) {
@@ -150,6 +157,7 @@ export async function changePassword(userId: string, current: string, next: stri
     const updated = await prisma.user.update({
         where: { id: userId },
         data: { passwordHash: await hashPassword(next), mustChangePassword: false },
+        include: { role: true },
     });
     await revokeAllSessions(userId); // sign out every other device
     return issueSession(updated, { rememberMe: false, client });

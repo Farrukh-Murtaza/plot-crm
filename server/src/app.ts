@@ -7,10 +7,11 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import { authenticate, requirePermission } from './middleware/auth.js';
+import { authenticate } from './middleware/auth.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import { rolesRouter } from './modules/users/roles.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
 import { propertiesRouter } from './modules/properties/properties.routes.js';
 import { salesRouter } from './modules/sales/sales.routes.js';
@@ -49,6 +50,7 @@ export function createApp() {
 
     // Staff (permission checked per route)
     app.use('/api/users', usersRouter);
+    app.use('/api/roles', rolesRouter);
     app.use('/api/customers', customersRouter);
     app.use('/api/properties/:propertyId/payments', propertyPaymentsRouter);
     app.use('/api/properties/:propertyId/documents', propertyDocumentsRouter);
@@ -67,7 +69,7 @@ export function createApp() {
     app.use('/api/website', websiteRouter);
     app.use('/api/audit-logs', auditRouter);
     app.use('/api/saved-reports', savedReportsRouter);
-    app.use('/api/reports', authenticate, requirePermission('reports:read'), reportsRouter);
+    app.use('/api/reports', authenticate, reportsRouter);
 
     // Customer portal
     app.use('/api/me', portalRouter);

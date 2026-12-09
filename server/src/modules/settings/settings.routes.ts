@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { moneySchema } from '../../lib/money.js';
 import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
-import { hasPermission } from '../../auth/permissions.js';
 import { AppError } from '../../lib/errors.js';
 import { forgetBranding } from '../website/branding.js';
 
@@ -35,11 +34,11 @@ settingsRouter.use(authenticate);
 
 /** Staff get everything (the booking form needs the defaults); customers only the company's name and contact details. */
 settingsRouter.get('/', async (req, res) => {
-    const { role } = currentUser(req);
+    const me = currentUser(req);
     const settings = await prisma.settings.upsert({ where: { id: 1 }, update: {}, create: DEFAULTS });
-    if (hasPermission(role, 'properties:read')) {
+    if (me.kind === 'STAFF') {
         res.json(settings);
-    } else if (hasPermission(role, 'portal:self')) {
+    } else if (me.permissions.includes('portal:self')) {
         const { companyName, companyPhone, companyEmail, companyAddress } = settings;
         res.json({ companyName, companyPhone, companyEmail, companyAddress });
     } else {

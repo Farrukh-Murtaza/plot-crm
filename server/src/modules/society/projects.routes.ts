@@ -4,7 +4,7 @@ import { prisma } from '../../lib/prisma.js';
 import { Decimal, ZERO, dateSchema, moneySchema } from '../../lib/money.js';
 import { conflict, notFound, unprocessable } from '../../lib/errors.js';
 import { idParam } from '../../lib/params.js';
-import { authenticate, requirePermission } from '../../middleware/auth.js';
+import { authenticate, requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 
 const ProjectBody = z.object({
     name: z.string().trim().min(1).max(120),
@@ -41,7 +41,7 @@ export const projectsRouter = Router();
 projectsRouter.use(authenticate);
 
 /** Every project with plot count, direct spending and totals including sub-projects. */
-projectsRouter.get('/', requirePermission('properties:read'), async (_req, res) => {
+projectsRouter.get('/', requireAnyPermission('properties:read', 'expenses:write'), async (_req, res) => {
     const [projects, plots, { spent, paid }] = await Promise.all([
         prisma.project.findMany({ orderBy: [{ kind: 'asc' }, { name: 'asc' }] }),
         prisma.property.groupBy({ by: ['projectId'], where: { projectId: { not: null } }, _count: { _all: true } }),

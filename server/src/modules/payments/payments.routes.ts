@@ -3,8 +3,8 @@ import { idParam } from '../../lib/params.js';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { dateSchema, moneySchema } from '../../lib/money.js';
-import { authenticate, currentUser, requirePermission } from '../../middleware/auth.js';
-import { unprocessable } from '../../lib/errors.js';
+import { authenticate, can, currentUser, requireAnyPermission, requirePermission } from '../../middleware/auth.js';
+import { AppError, unprocessable } from '../../lib/errors.js';
 import { clearCheque, confirmPayment, emailSlip, getReceipt, recordPayment, slipPdf, voidPayment } from './payments.service.js';
 
 export const PAYMENT_TYPES = ['installment', 'booking', 'full_payment', 'penalty', 'transfer_fee', 'maintenance', 'other'] as const;
@@ -131,12 +131,14 @@ paymentsRouter.post('/:id/clear', requirePermission('payments:write'), async (re
 });
 
 /** Void a payment (wrong entry) or mark a cheque bounced: reverses it in the ledger. */
-paymentsRouter.post('/:id/void', requirePermission('payments:write'), async (req, res) => {
+paymentsRouter.post('/:id/void', requireAnyPermission('payments:void', 'payments:write'), async (req, res) => {
     const body = z.object({
         reason: z.string().trim().min(3, 'Give a short reason').max(300),
         date: dateSchema.optional(),
         bounced: z.boolean().optional(),
     }).parse(req.body ?? {});
+    // Recording a bounced cheque is everyday counter work; voiding a wrong entry is not.
+    if (!body.bounced && !can(req, 'payments:void')) throw new AppError(403, 'You do not have access to this', { missing: ['payments:void'] });
     const user = currentUser(req);
     res.json(await voidPayment(idParam(req), { ...body, userId: user.id, userName: user.name }));
 });

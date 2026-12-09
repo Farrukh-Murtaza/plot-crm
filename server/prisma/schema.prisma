@@ -308,37 +308,37 @@ model InstallmentPlan {
 /// A receipt from a customer. When status is `paid` it is posted to the
 /// ledger and `journalEntryId` points at that entry.
 model Payment {
-  id             String                @id @default(cuid())
-  propertyId     String
-  property       Property              @relation(fields: [propertyId], references: [id])
-  personId       String? // who paid (normally the current owner)
-  person         Person?               @relation(fields: [personId], references: [id])
-  date           DateTime              @db.Date
-  description    String
-  receiptNo      String                @unique
-  amount         Decimal               @db.Decimal(14, 2)
-  type           PaymentType
-  status         PaymentStatus
-  method         PaymentMethod
-  notes          String?
-  journalEntryId String?               @unique
-  journalEntry   JournalEntry?         @relation(fields: [journalEntryId], references: [id])
-  recordedById   String?
-  recordedBy     User?                 @relation(fields: [recordedById], references: [id])
+  id                 String                @id @default(cuid())
+  propertyId         String
+  property           Property              @relation(fields: [propertyId], references: [id])
+  personId           String? // who paid (normally the current owner)
+  person             Person?               @relation(fields: [personId], references: [id])
+  date               DateTime              @db.Date
+  description        String
+  receiptNo          String                @unique
+  amount             Decimal               @db.Decimal(14, 2)
+  type               PaymentType
+  status             PaymentStatus
+  method             PaymentMethod
+  notes              String?
+  journalEntryId     String?               @unique
+  journalEntry       JournalEntry?         @relation(fields: [journalEntryId], references: [id])
+  recordedById       String?
+  recordedBy         User?                 @relation(fields: [recordedById], references: [id])
   /// Set when the sale this payment belonged to was cancelled: no longer counts towards the plot's price.
-  cancellationId String?
-  cancellation   PropertyCancellation? @relation(fields: [cancellationId], references: [id])
+  cancellationId     String?
+  cancellation       PropertyCancellation? @relation(fields: [cancellationId], references: [id])
   /// Set with status `void`: when, why and by whom (name).
-  voidedAt       DateTime?
-  voidReason     String?
-  voidedBy       String?
+  voidedAt           DateTime?
+  voidReason         String?
+  voidedBy           String?
   /// The cheque was returned unpaid by the bank (a kind of void).
-  bounced        Boolean               @default(false)
+  bounced            Boolean               @default(false)
   /// A cheque received (Dr Cheques in Hand) was deposited and cleared: moved to the bank.
-  chequeClearedAt    DateTime?         @db.Date
-  chequeClearEntryId String?           @unique
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  chequeClearedAt    DateTime?             @db.Date
+  chequeClearEntryId String?               @unique
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
   transfer PropertyTransfer?
 
@@ -408,10 +408,30 @@ model PropertyCancellation {
  * --------------------------------------------------------------------------
  */
 
-enum UserRole {
-  ADMIN
-  ACCOUNTANT
+/// Staff roles sign in to the office app; customer roles only to the portal.
+enum RoleKind {
+  STAFF
   CUSTOMER
+}
+
+/// A named set of permissions, managed by admins (Settings → Roles & permissions).
+/// System roles: "admin" (every permission, locked) and "customer" (portal only).
+model Role {
+  id          String   @id @default(cuid())
+  /// Set only on the two system roles: "admin", "customer".
+  key         String?  @unique
+  name        String   @unique
+  description String?
+  kind        RoleKind @default(STAFF)
+  /// Permission names, see server/src/auth/permissions.ts. Ignored for the admin role (it has all).
+  permissions String[]
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users User[]
+
+  @@map("roles")
 }
 
 enum OtpChannel {
@@ -427,7 +447,8 @@ model User {
   email               String?   @unique
   phone               String?   @unique // normalised: digits only, e.g. 923001234567
   passwordHash        String
-  role                UserRole
+  roleId              String
+  role                Role      @relation(fields: [roleId], references: [id])
   personId            String?   @unique
   person              Person?   @relation(fields: [personId], references: [id])
   isActive            Boolean   @default(true)
@@ -608,22 +629,26 @@ model Account {
 /// A balanced set of debits and credits. Never edited or deleted once posted;
 /// a mistake is corrected by posting a reversal (reversalOfId → original).
 model JournalEntry {
-  id           String        @id @default(cuid())
-  entryNo      Int           @unique @default(autoincrement()) // shown as JV-000001
-  date         DateTime      @db.Date
-  description  String
-  reference    String? // receipt no., cheque no., bill no.…
-  sourceType   JournalSource
-  sourceId     String? // id of the payment / bill / transfer that created it
-  status       JournalStatus @default(POSTED)
-  reversalOfId String?       @unique
-  reversalOf   JournalEntry? @relation("Reversal", fields: [reversalOfId], references: [id])
-  reversedBy   JournalEntry? @relation("Reversal")
-  createdBy    String?
-  createdAt    DateTime      @default(now())
+  id            String        @id @default(cuid())
+  entryNo       Int           @unique @default(autoincrement()) // shown as JV-000001
+  date          DateTime      @db.Date
+  description   String
+  reference     String? // receipt no., cheque no., bill no.…
+  sourceType    JournalSource
+  sourceId      String? // id of the payment / bill / transfer that created it
+  status        JournalStatus @default(POSTED)
+  reversalOfId  String?       @unique
+  reversalOf    JournalEntry? @relation("Reversal", fields: [reversalOfId], references: [id])
+  reversedBy    JournalEntry? @relation("Reversal")
+  /// Set when this entry is the corrected version of another (edit with history).
+  amendedFromId String?       @unique
+  amendedFrom   JournalEntry? @relation("Amendment", fields: [amendedFromId], references: [id])
+  amendedBy     JournalEntry? @relation("Amendment")
+  createdBy     String?
+  createdAt     DateTime      @default(now())
   /// Ticked by an accountant while tallying (who, when). Metadata only: the entry itself never changes.
-  checkedAt    DateTime?
-  checkedBy    String?
+  checkedAt     DateTime?
+  checkedBy     String?
 
   lines        JournalLine[]
   payment      Payment?
@@ -730,6 +755,8 @@ model Bill {
   createdById    String?
   createdBy      User?         @relation(fields: [createdById], references: [id])
   createdAt      DateTime      @default(now())
+  /// VOID: cancelled, its vouchers reversed. Kept for the record.
+  status         BillStatus    @default(ACTIVE)
 
   payments BillPayment[]
 
@@ -898,4 +925,32 @@ model SavedReport {
   updatedAt   DateTime @updatedAt
 
   @@map("saved_reports")
+}
+
+enum BillStatus {
+  ACTIVE
+  VOID
+}
+
+/// Before / after of every correction to a saved voucher, payment or expense
+/// ("edit with history"): who, when, why, and the vouchers it posted.
+model Revision {
+  id              String   @id @default(cuid())
+  /// "voucher" | "payment" | "bill"
+  entity          String
+  entityId        String
+  /// "edit" | "void" | "reverse"
+  action          String
+  before          Json
+  after           Json?
+  reason          String
+  userId          String?
+  userName        String
+  at              DateTime @default(now())
+  /// Vouchers posted by this correction: the reversal of the old one, and the new one.
+  reversalEntryId String?
+  newEntryId      String?
+
+  @@index([entity, entityId])
+  @@map("revisions")
 }

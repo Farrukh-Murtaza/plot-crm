@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { idParam } from '../../lib/params.js';
 import { z } from 'zod';
 import { dateSchema } from '../../lib/money.js';
-import { requirePermission } from '../../middleware/auth.js';
+import { can, requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { buildTree, createAccount, getAccountLedger, listAccountsWithBalances, updateAccount } from './accounts.service.js';
 
 const ListQuery = z.object({
@@ -34,9 +34,12 @@ const LedgerQuery = z.object({
 
 export const accountsRouter = Router();
 
-accountsRouter.get('/', requirePermission('accounts:read'), async (req, res) => {
+/** Forms that post (expenses, vouchers) need the heads; only accounts:read sees the balances. */
+accountsRouter.get('/', requireAnyPermission('accounts:read', 'expenses:write', 'journal:write'), async (req, res) => {
     const q = ListQuery.parse(req.query);
-    const accounts = await listAccountsWithBalances({ includeInactive: q.includeInactive, asOf: q.asOf });
+    const all = await listAccountsWithBalances({ includeInactive: q.includeInactive, asOf: q.asOf });
+    const seeBalances = can(req, 'accounts:read');
+    const accounts = all.map((a) => (seeBalances ? a : { ...a, balance: null }));
     res.json(q.view === 'tree' ? buildTree(accounts) : accounts);
 });
 

@@ -93,7 +93,7 @@ journalRouter.get('/:id/neighbors', requirePermission('journal:read'), async (re
 });
 
 /** Tick a voucher as checked (tallying). */
-journalRouter.post('/:id/check', requirePermission('journal:write'), async (req, res) => {
+journalRouter.post('/:id/check', requirePermission('journal:check'), async (req, res) => {
     const { checked } = z.object({ checked: z.boolean() }).parse(req.body);
     res.json(await setChecked(idParam(req), checked, currentUser(req).name));
 });
@@ -108,7 +108,7 @@ journalRouter.post('/', requirePermission('journal:write'), async (req, res) => 
     res.status(201).json(entry);
 });
 
-journalRouter.post('/:id/reverse', requirePermission('journal:write'), async (req, res) => {
+journalRouter.post('/:id/reverse', requirePermission('journal:reverse'), async (req, res) => {
     const body = ReverseBody.parse(req.body);
     const reversal = await prisma.$transaction((tx) => reverseJournalEntry(tx, idParam(req), { ...body, createdBy: currentUser(req).id }));
     res.status(201).json(reversal);

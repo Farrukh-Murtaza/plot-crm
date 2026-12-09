@@ -57,6 +57,7 @@ export const salesRouter = Router({ mergeParams: true });
 // Guards go on each route, not router.use(): this router is mounted at /api/properties/:id,
 // so a router-level guard would also block GET /api/properties/:id for other roles.
 const guard = [authenticate, requirePermission('sales:write')];
+const cancelGuard = [authenticate, requirePermission('sales:cancel')];
 
 const pid = (params: unknown) => (params as { propertyId: string }).propertyId;
 
@@ -80,10 +81,10 @@ salesRouter.post('/transfer', ...guard, async (req, res) => {
     res.status(201).json(await transferProperty(pid(req.params), TransferBody.parse(req.body), currentUser(req).id));
 });
 
-salesRouter.get('/cancellation/preview', ...guard, async (req, res) => {
+salesRouter.get('/cancellation/preview', ...cancelGuard, async (req, res) => {
     res.json(await cancellationPreview(pid(req.params)));
 });
 
-salesRouter.post('/cancellation', ...guard, async (req, res) => {
+salesRouter.post('/cancellation', ...cancelGuard, async (req, res) => {
     res.status(201).json(await cancelSale(pid(req.params), CancelBody.parse(req.body), currentUser(req).id));
 });
