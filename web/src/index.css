@@ -56,6 +56,17 @@
   --warning: #d97706;
   --danger: #dc2626;
   --info: #2563eb;
+
+  /* Dashboard plots donut: validated for colour-blind separation (see components/charts). */
+  --plot-available: #15803d;
+  --plot-reserved: #f59e0b;
+  --plot-sold: #a3a3a3;
+  --plot-pending: #dc2626;
+
+  /* Dashboard collections bars: this month, earlier months, hovered. */
+  --bar: var(--primary);
+  --bar-muted: color-mix(in srgb, var(--primary) 40%, transparent);
+  --bar-hover: color-mix(in srgb, var(--primary) 70%, transparent);
 }
 
 .dark {
@@ -84,6 +95,15 @@
   --warning: #f59e0b;
   --danger: #dc2626;
   --info: #3b82f6;
+
+  --plot-available: #16a34a;
+  --plot-reserved: #eab308;
+  --plot-sold: #5c5c5c;
+  --plot-pending: #f05252;
+
+  --bar: var(--primary-hover);
+  --bar-muted: color-mix(in srgb, var(--primary-hover) 60%, transparent);
+  --bar-hover: color-mix(in srgb, var(--primary-hover) 80%, transparent);
 }
 
 html {

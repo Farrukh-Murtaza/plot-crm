@@ -222,23 +222,43 @@ export interface OverviewAccount {
     balance: Money;
 }
 
+export interface OverviewHead {
+    id: string;
+    code: string;
+    name: string;
+    amount: Money;
+}
+
+/** Dashboard numbers. `money` and `books` are null when the user may not see them. */
 export interface ApiOverview {
     properties: Record<'total' | PropertyStatus, number>;
     customers: number;
     missingDetails: number;
     duplicateGroups: number;
     newEnquiries: number;
-    receivedToday: { amount: Money; count: number; from: string };
-    receivedThisMonth: { amount: Money; count: number; from: string };
-    unclearedPayments: { amount: Money; count: number };
-    owedOnSales: { amount: Money; plots: number };
-    overdueInstallments: { amount: Money; count: number; plots: number };
-    cash: OverviewAccount | null;
-    banks: OverviewAccount[];
-    chequesInHand: OverviewAccount | null;
-    unclassified: OverviewAccount | null;
-    spentThisMonth: { expenses: Money; development: Money };
-    topHeads: { id: string; code: string; name: string; amount: Money }[];
+    overdueInstallments: { count: number; plots: number };
+    unclearedPayments: { count: number };
+    chequesWaiting: { count: number };
+    money: {
+        receivedToday: { amount: Money; count: number; from: string };
+        receivedThisMonth: { amount: Money; count: number; from: string };
+        receivedLastMonth: { amount: Money; count: number };
+        /** Six calendar months, oldest first; month is "YYYY-MM". */
+        collections: { month: string; amount: Money; count: number }[];
+        unclearedPayments: Money;
+        chequesWaiting: Money;
+        owedOnSales: { amount: Money; plots: number };
+        overdueInstallments: Money;
+    } | null;
+    books: {
+        cash: OverviewAccount | null;
+        banks: OverviewAccount[];
+        chequesInHand: OverviewAccount | null;
+        unclassified: OverviewAccount | null;
+        spentThisMonth: { expenses: Money; development: Money };
+        topHeads: OverviewHead[];
+        topHeadsThisMonth: OverviewHead[];
+    } | null;
 }
 
 /* ------------------------------ request bodies ----------------------------- */
