@@ -86,6 +86,7 @@ function App() {
         <Route path="/accounts/:id" element={<RequireAuth permission="accounts:read"><AccountLedger /></RequireAuth>} />
         <Route path="/vouchers" element={<RequireAuth permission="journal:read"><Vouchers /></RequireAuth>} />
         <Route path="/vouchers/new" element={<RequireAuth permission="journal:write"><VoucherForm /></RequireAuth>} />
+        <Route path="/vouchers/:id/edit" element={<RequireAuth permission="journal:edit"><VoucherForm /></RequireAuth>} />
         <Route path="/vouchers/bulk" element={<RequireAuth permission="journal:write"><BulkCashBook /></RequireAuth>} />
         <Route path="/vouchers/:id" element={<RequireAuth permission="journal:read"><VoucherDetail /></RequireAuth>} />
         <Route path="/statements" element={<RequireAuth anyOf={STATEMENT_PERMISSIONS}><FinancialStatements /></RequireAuth>} />

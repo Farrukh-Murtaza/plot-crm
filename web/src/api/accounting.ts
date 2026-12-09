@@ -74,11 +74,31 @@ export interface JournalEntry {
     status: 'POSTED' | 'REVERSED';
     reversalOf: { id: string; entryNo: number } | null;
     reversedBy: { id: string; entryNo: number } | null;
+    /** Edit with history: the voucher this one replaced, and the one that replaced it. */
+    amendedFrom: { id: string; entryNo: number } | null;
+    amendedBy: { id: string; entryNo: number } | null;
     createdByName: string | null;
     createdAt: string;
     checkedAt: string | null;
     checkedBy: string | null;
     lines: JournalLine[];
+    /** Every edit, void or reversal of this voucher and the ones it replaced, newest first. */
+    history?: Revision[];
+}
+
+/** One change to a voucher, payment or expense: who, when, why, and before → after. */
+export interface Revision {
+    id: string;
+    entity: 'voucher' | 'payment' | 'bill';
+    entityId: string;
+    action: 'edit' | 'void' | 'reverse';
+    before: Record<string, unknown>;
+    after: Record<string, unknown> | null;
+    reason: string;
+    userName: string;
+    at: string;
+    reversalEntry: { id: string; entryNo: number | null } | null;
+    newEntry: { id: string; entryNo: number | null } | null;
 }
 
 export interface VoucherInput {
@@ -86,7 +106,7 @@ export interface VoucherInput {
     description: string;
     reference?: string;
     sourceType: 'MANUAL' | 'OPENING';
-    lines: { accountId: string; debit?: string; credit?: string; memo?: string; vendorId?: string }[];
+    lines: { accountId: string; debit?: string; credit?: string; memo?: string; vendorId?: string; personId?: string; propertyId?: string; projectId?: string }[];
 }
 
 /** The list a voucher was opened from, so Previous / Next stay inside it. */
@@ -285,6 +305,16 @@ export const usePostCashBook = () => {
         mutationFn: (rows: CashBookRowInput[]) =>
             api.post<{ posted: { row: number; id: string; entryNo: number }[] }>('/journal-entries/bulk', { rows }),
         onSuccess: () => qc.invalidateQueries(),
+    });
+};
+
+/** Edit a hand-typed voucher: the old one is reversed and the new version posted, with the reason kept. */
+export const useAmendVoucher = () => {
+    const invalidate = useInvalidateAccounting();
+    return useMutation({
+        mutationFn: ({ id, ...body }: Omit<VoucherInput, 'sourceType'> & { id: string; reason: string }) =>
+            api.post<JournalEntry>(`/journal-entries/${id}/amend`, body),
+        onSuccess: invalidate,
     });
 };
 

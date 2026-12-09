@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
-import { Button, Card, Select, TextField } from '../../components/ui';
-import { useAccounts, usePostVoucher } from '../../api/accounting';
+import { Button, Card, Select, TextField, Textarea } from '../../components/ui';
+import { useAccounts, useAmendVoucher, usePostVoucher, useVoucher, type JournalEntry } from '../../api/accounting';
+import { day } from '../../api/mappers';
+import { FullPageSpinner } from '../../auth/RequireAuth';
+import { entryNo } from '../../utils/accounting';
 import { useVendors } from '../../api/society';
 import { errorMessage } from '../../api/client';
 import { todayISO } from '../../utils/helper';
@@ -17,6 +20,10 @@ interface Line {
     memo: string;
     /** Contractor / supplier this line was paid to (party ledger). */
     vendorId: string;
+    /** Kept as they were when editing a voucher (the form has no field for them). */
+    personId?: string;
+    propertyId?: string;
+    projectId?: string;
 }
 
 let nextKey = 1;
@@ -51,20 +58,46 @@ const fromReclassify = (state: unknown) => {
     return { lines: [into, out], description: `Reclassify ${r.entryNo}: ${r.description}`.slice(0, 200), reference: r.entryNo };
 };
 
-/** A manual journal voucher: any number of lines, debits must equal credits. */
+/** Lines of a saved voucher, for editing it. */
+const linesOf = (v: JournalEntry): Line[] =>
+    v.lines.map((l) => ({
+        key: nextKey++,
+        accountId: l.account.id,
+        debit: Number(l.debit) ? String(Number(l.debit)) : '',
+        credit: Number(l.credit) ? String(Number(l.credit)) : '',
+        memo: l.memo ?? '',
+        vendorId: l.vendor?.id ?? '',
+        personId: l.person?.id,
+        propertyId: l.property?.id,
+        projectId: l.project?.id,
+    }));
+
+/** /vouchers/new posts a voucher; /vouchers/:id/edit corrects one (edit with history). */
 export const VoucherForm = () => {
+    const { id } = useParams<{ id: string }>();
+    const { data: editing, isLoading } = useVoucher(id);
+    if (id && (isLoading || !editing)) return <FullPageSpinner />;
+    return <VoucherFormBody key={editing?.id ?? 'new'} editing={id ? editing : undefined} />;
+};
+
+/** A manual journal voucher: any number of lines, debits must equal credits. */
+const VoucherFormBody = ({ editing }: { editing?: JournalEntry }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const [preset] = useState(() => fromReclassify(location.state));
     const { data: accounts = [] } = useAccounts();
     const { data: vendors = [] } = useVendors();
     const post = usePostVoucher();
-    const [date, setDate] = useState(todayISO);
-    const [sourceType, setSourceType] = useState<'MANUAL' | 'OPENING'>('MANUAL');
-    const [description, setDescription] = useState(preset?.description ?? '');
-    const [reference, setReference] = useState(preset?.reference ?? '');
-    const [lines, setLines] = useState<Line[]>(() => preset?.lines ?? [emptyLine(), emptyLine()]);
+    const amend = useAmendVoucher();
+    const [date, setDate] = useState(() => (editing ? day(editing.date)! : todayISO()));
+    const [sourceType, setSourceType] = useState<'MANUAL' | 'OPENING'>(() => (editing?.sourceType === 'OPENING' ? 'OPENING' : 'MANUAL'));
+    const [description, setDescription] = useState(editing?.description ?? preset?.description ?? '');
+    const [reference, setReference] = useState(editing?.reference ?? preset?.reference ?? '');
+    const [lines, setLines] = useState<Line[]>(() => (editing ? linesOf(editing) : (preset?.lines ?? [emptyLine(), emptyLine()])));
+    const [reason, setReason] = useState('');
     const [error, setError] = useState<string | null>(null);
+    const saving = post.isPending || amend.isPending;
+    const back = () => navigate(editing ? `/vouchers/${editing.id}` : '/vouchers');
 
     const accountOptions = useMemo(
         () => accounts.filter((a) => !a.isGroup && a.isActive).map((a) => ({ value: a.id, label: `${a.code} ${a.name}` })),
@@ -112,34 +145,42 @@ export const VoucherForm = () => {
                 (l.debit && !MONEY.test(l.debit.trim())) || (l.credit && !MONEY.test(l.credit.trim())) ? `Line ${i + 1}: amounts are numbers with at most 2 decimals.` :
                 paisa(l.debit) + paisa(l.credit) === 0 ? `Line ${i + 1}: the amount can't be zero.` : null,
             ).find(Boolean) ??
-            (difference !== 0 ? `Debits and credits differ by ${formatAmount(Math.abs(difference) / 100)}.` : null);
+            (difference !== 0 ? `Debits and credits differ by ${formatAmount(Math.abs(difference) / 100)}.` : null) ??
+            (editing && reason.trim().length < 3 ? 'Say why the voucher is being changed.' : null);
         setError(problem ?? null);
         if (problem) return;
 
-        post.mutate(
-            {
-                date,
-                sourceType,
-                description: description.trim(),
-                reference: reference.trim() || undefined,
-                lines: used.map((l) => ({
-                    accountId: l.accountId,
-                    debit: l.debit.trim() || undefined,
-                    credit: l.credit.trim() || undefined,
-                    memo: l.memo.trim() || undefined,
-                    vendorId: l.vendorId || undefined,
-                })),
-            },
-            { onSuccess: (v) => navigate(`/vouchers/${v.id}`, { replace: true }) },
-        );
+        const voucher = {
+            date,
+            description: description.trim(),
+            reference: reference.trim() || undefined,
+            lines: used.map((l) => ({
+                accountId: l.accountId,
+                debit: l.debit.trim() || undefined,
+                credit: l.credit.trim() || undefined,
+                memo: l.memo.trim() || undefined,
+                vendorId: l.vendorId || undefined,
+                personId: l.personId,
+                propertyId: l.propertyId,
+                projectId: l.projectId,
+            })),
+        };
+        const done = { onSuccess: (v: JournalEntry) => navigate(`/vouchers/${v.id}`, { replace: true }) };
+        if (editing) amend.mutate({ id: editing.id, ...voucher, reason: reason.trim() }, done);
+        else post.mutate({ ...voucher, sourceType }, done);
     };
 
     return (
-        <DashboardLayout title="New Voucher" icon={FileSpreadsheet} onBack={() => navigate('/vouchers')}>
+        <DashboardLayout title={editing ? `Edit ${entryNo(editing.entryNo)}` : 'New Voucher'} icon={FileSpreadsheet} onBack={back}>
             <form onSubmit={handleSubmit} className="space-y-6">
+                {editing && (
+                    <p className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-foreground">
+                        Saving reverses {entryNo(editing.entryNo)} on its own date and posts this version in its place. Both stay in the books, linked, with your reason in the history.
+                    </p>
+                )}
                 <Card className="grid grid-cols-1 gap-4 p-6 md:grid-cols-4">
                     <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-                    <Select compact label="Type" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'MANUAL' | 'OPENING')} options={TYPE_OPTIONS} placeholder="" />
+                    <Select compact label="Type" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'MANUAL' | 'OPENING')} options={TYPE_OPTIONS} placeholder="" disabled={!!editing} />
                     <div className="md:col-span-2">
                         <TextField label="Reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bill no., cheque no.…" />
                     </div>
@@ -243,14 +284,20 @@ export const VoucherForm = () => {
                     </div>
                 </Card>
 
-                {(error || post.error) && (
-                    <p role="alert" className="whitespace-pre-line text-sm text-danger">{error || errorMessage(post.error)}</p>
+                {editing && (
+                    <Card className="p-6">
+                        <Textarea label="Why is it being changed?" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Wrong head: this was diesel, not electricity" required maxLength={300} />
+                    </Card>
+                )}
+
+                {(error || post.error || amend.error) && (
+                    <p role="alert" className="whitespace-pre-line text-sm text-danger">{error || errorMessage(post.error ?? amend.error)}</p>
                 )}
 
                 <div className="flex justify-end gap-3">
-                    <Button type="button" variant="secondary" onClick={() => navigate('/vouchers')}>Cancel</Button>
-                    <Button type="submit" loading={post.isPending} disabled={difference !== 0 || totalDebit === 0}>
-                        Post Voucher
+                    <Button type="button" variant="secondary" onClick={back}>Cancel</Button>
+                    <Button type="submit" loading={saving} disabled={difference !== 0 || totalDebit === 0}>
+                        {editing ? 'Save changes' : 'Post Voucher'}
                     </Button>
                 </div>
             </form>

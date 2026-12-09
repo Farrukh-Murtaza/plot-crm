@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, FileSpreadsheet, Printer, Undo2 } from 'lucide-react';
+import { Ban, Check, ChevronLeft, ChevronRight, ExternalLink, FileSpreadsheet, Pencil, Printer, Undo2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, TextField, Textarea } from '../../components/ui';
 import { useAccounts, useCheckVoucher, usePrefetchVoucher, useReverseVoucher, useVoucher, useVoucherNeighbors } from '../../api/accounting';
 import { useProjects, useVendors } from '../../api/society';
+import { useVoidPayment } from '../../api/queries';
+import { RevisionHistory } from '../../components/RevisionHistory';
 import { errorMessage } from '../../api/client';
 import { day } from '../../api/mappers';
 import { useAuth } from '../../auth/useAuth';
@@ -22,7 +24,13 @@ export const VoucherDetail = () => {
     const settings = useSettings();
     const { data: v, isLoading, error, isPlaceholderData } = useVoucher(id);
     const reverse = useReverseVoucher();
-    const [reversing, setReversing] = useState(false);
+    const voidPayment = useVoidPayment();
+    /** Which correction the dialog is for: reverse this voucher, or void the payment behind it. */
+    const [undoing, setUndoing] = useState<'reverse' | 'voidPayment' | null>(null);
+    const reversing = !!undoing;
+    const setReversing = (open: boolean) => {
+        if (!open) setUndoing(null);
+    };
     const [date, setDate] = useState(todayISO);
     const [reason, setReason] = useState('');
 
@@ -77,7 +85,14 @@ export const VoucherDetail = () => {
 
     const totalDebit = v?.lines.reduce((s, l) => s + Number(l.debit), 0) ?? 0;
     const totalCredit = v?.lines.reduce((s, l) => s + Number(l.credit), 0) ?? 0;
-    const canReverse = v && can('journal:reverse') && v.status === 'POSTED' && REVERSIBLE.includes(v.sourceType);
+    const live = v?.status === 'POSTED';
+    const handTyped = !!v && REVERSIBLE.includes(v.sourceType);
+    const canReverse = live && handTyped && can('journal:reverse');
+    const canEdit = live && handTyped && can('journal:edit');
+    // Automatic vouchers are corrected on the record they came from, so the two never disagree.
+    const paymentId = v?.sourceType === 'PAYMENT' ? v.sourceId : null;
+    const canVoidPayment = live && !!paymentId && can('payments:void');
+    const undo = undoing === 'voidPayment' ? voidPayment : reverse;
 
     return (
         <DashboardLayout
@@ -143,9 +158,19 @@ export const VoucherDetail = () => {
                             <div className="text-sm sm:text-right">
                                 <p className="font-mono text-lg font-semibold text-foreground">{entryNo(v.entryNo)}</p>
                                 <p className="text-muted-foreground">{formatDate(day(v.date)!)}</p>
-                                {v.status === 'REVERSED' && (
+                                {v.status === 'REVERSED' && v.amendedBy && (
+                                    <p className="mt-1 inline-block rounded bg-warning/10 px-2 py-0.5 text-warning">
+                                        Edited: replaced by <Link className="underline" to={`/vouchers/${v.amendedBy.id}`}>{entryNo(v.amendedBy.entryNo)}</Link>
+                                    </p>
+                                )}
+                                {v.status === 'REVERSED' && !v.amendedBy && (
                                     <p className="mt-1 inline-block rounded bg-danger/10 px-2 py-0.5 text-danger">
                                         Reversed{v.reversedBy && <> by <Link className="underline" to={`/vouchers/${v.reversedBy.id}`}>{entryNo(v.reversedBy.entryNo)}</Link></>}
+                                    </p>
+                                )}
+                                {v.amendedFrom && (
+                                    <p className="mt-1 text-muted-foreground">
+                                        Corrected version of <Link className="text-primary underline" to={`/vouchers/${v.amendedFrom.id}`}>{entryNo(v.amendedFrom.entryNo)}</Link>
                                     </p>
                                 )}
                                 {v.reversalOf && (
@@ -205,40 +230,65 @@ export const VoucherDetail = () => {
                         </div>
                     </Card>
 
-                    {v.status === 'POSTED' && !REVERSIBLE.includes(v.sourceType) && v.sourceType !== 'REVERSAL' && (
+                    {live && !handTyped && v.sourceType !== 'REVERSAL' && (
                         <p className="mt-4 text-sm text-muted-foreground print:hidden">
-                            This voucher was posted automatically. To correct it, change the payment, sale or transfer it came from.
+                            This voucher was posted automatically by a {SOURCE_LABELS[v.sourceType]?.toLowerCase() ?? 'record'}. It is corrected from that record, so the two always agree.
                         </p>
                     )}
 
-                    {canReverse && (
-                        <div className="mt-4 print:hidden">
-                            <Button variant="secondary" onClick={() => setReversing(true)}>
-                                <Undo2 size={16} className="mr-2" /> Reverse this voucher
-                            </Button>
+                    {(canEdit || canReverse || paymentId) && (
+                        <div className="mt-4 flex flex-wrap gap-2 print:hidden">
+                            {canEdit && (
+                                <Button onClick={() => navigate(`/vouchers/${v.id}/edit`)}>
+                                    <Pencil size={16} className="mr-2" /> Edit voucher
+                                </Button>
+                            )}
+                            {canReverse && (
+                                <Button variant="secondary" onClick={() => setUndoing('reverse')}>
+                                    <Undo2 size={16} className="mr-2" /> Reverse this voucher
+                                </Button>
+                            )}
+                            {paymentId && can('payments:read') && (
+                                <Button variant="secondary" onClick={() => navigate(`/payments/${paymentId}/receipt`)}>
+                                    <ExternalLink size={16} className="mr-2" /> Open payment
+                                </Button>
+                            )}
+                            {canVoidPayment && (
+                                <Button variant="secondary" className="text-danger" onClick={() => setUndoing('voidPayment')}>
+                                    <Ban size={16} className="mr-2" /> Void payment
+                                </Button>
+                            )}
                         </div>
                     )}
 
-                    <Modal isOpen={reversing} onClose={() => setReversing(false)} title={`Reverse ${entryNo(v.entryNo)}`} maxWidth="md">
+                    {!!v.history?.length && <div className="mt-6"><RevisionHistory revisions={v.history} /></div>}
+
+                    <Modal isOpen={reversing} onClose={() => setReversing(false)} title={undoing === 'voidPayment' ? 'Void this payment' : `Reverse ${entryNo(v.entryNo)}`} maxWidth="md">
                         <form
                             className="space-y-4"
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                reverse.mutate(
-                                    { id: v.id, date, reason: reason.trim() },
-                                    { onSuccess: (rev) => { setReversing(false); navigate(`/vouchers/${rev.id}`); } },
-                                );
+                                if (undoing === 'voidPayment' && paymentId) {
+                                    voidPayment.mutate({ id: paymentId, date, reason: reason.trim() }, { onSuccess: () => setReversing(false) });
+                                } else {
+                                    reverse.mutate(
+                                        { id: v.id, date, reason: reason.trim() },
+                                        { onSuccess: (rev) => { setReversing(false); navigate(`/vouchers/${rev.id}`); } },
+                                    );
+                                }
                             }}
                         >
                             <p className="text-sm text-muted-foreground">
-                                Posts a new voucher with every debit and credit swapped. Both stay in the books, so the history is kept.
+                                {undoing === 'voidPayment'
+                                    ? 'The payment is crossed out (it stays on file) and its voucher is reversed. The plot balance goes back up by this amount.'
+                                    : 'Posts a new voucher with every debit and credit swapped. Both stay in the books, so the history is kept.'}
                             </p>
-                            <TextField label="Reversal date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+                            <TextField label={undoing === 'voidPayment' ? 'Void date' : 'Reversal date'} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
                             <Textarea label="Reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Posted to the wrong account" required />
-                            {reverse.error && <p role="alert" className="text-sm text-danger">{errorMessage(reverse.error)}</p>}
+                            {undo.error && <p role="alert" className="text-sm text-danger">{errorMessage(undo.error)}</p>}
                             <div className="flex gap-3 border-t border-border pt-4">
                                 <Button type="button" variant="secondary" className="flex-1" onClick={() => setReversing(false)}>Cancel</Button>
-                                <Button type="submit" variant="danger" className="flex-1" loading={reverse.isPending}>Reverse</Button>
+                                <Button type="submit" variant="danger" className="flex-1" loading={undo.isPending}>{undoing === 'voidPayment' ? 'Void payment' : 'Reverse'}</Button>
                             </div>
                         </form>
                     </Modal>
