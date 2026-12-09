@@ -8,7 +8,7 @@ import { useUrlState } from '../../utils/useUrlState';
 import { NewPasswordForm } from '../auth/NewPasswordForm';
 import { ActivityPanel } from './AuditLog';
 import { UsersPanel } from './Users';
-import { ROLE_HELP } from './who';
+import { RolesPanel } from './RolesPanel';
 import { DEFAULT_SETTINGS, getSettings, loadSettings, resetSettings, saveSettings, useSettings } from '../../data/settings';
 import type { AppSettings } from '../../types/types';
 import { errorMessage } from '../../api/client';
@@ -229,8 +229,6 @@ const MyAccount = () => {
     const { user } = useAuth();
     const [changedAt, setChangedAt] = useState<number | null>(null);
     if (!user) return null;
-    const roleLabel = user.role === 'ADMIN' ? 'Admin' : user.role === 'ACCOUNTANT' ? 'Accountant' : 'Customer';
-    const help = user.role === 'CUSTOMER' ? null : ROLE_HELP[user.role];
 
     return (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
@@ -247,8 +245,7 @@ const MyAccount = () => {
                 </div>
                 <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                     <dt className="text-muted-foreground">Role</dt>
-                    <dd><span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary">{roleLabel}</span></dd>
-                    {help && (<><dt className="text-muted-foreground">Can</dt><dd className="text-foreground">{help}</dd></>)}
+                    <dd><span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary">{user.roleName}</span></dd>
                 </dl>
             </Card>
             <Card className="p-6">
@@ -268,7 +265,7 @@ const MyAccount = () => {
     );
 };
 
-type TabKey = 'account' | 'company' | 'users' | 'activity';
+type TabKey = 'account' | 'company' | 'users' | 'roles' | 'activity';
 
 /** Settings: your own account for everyone; company defaults, users and the activity log for admins. */
 export const Settings = () => {
@@ -276,7 +273,9 @@ export const Settings = () => {
     const tabs: { key: TabKey; label: string }[] = [
         { key: 'account', label: 'My account' },
         ...(can('settings:manage') ? [{ key: 'company' as const, label: 'Company & defaults' }] : []),
-        ...(can('users:manage') ? [{ key: 'users' as const, label: 'Users' }, { key: 'activity' as const, label: 'Activity log' }] : []),
+        ...(can('users:manage') ? [{ key: 'users' as const, label: 'Users' }] : []),
+        ...(can('roles:manage') ? [{ key: 'roles' as const, label: 'Roles & permissions' }] : []),
+        ...(can('audit:read') ? [{ key: 'activity' as const, label: 'Activity log' }] : []),
     ];
     const [asked, setTab] = useUrlState('tab', 'account');
     const tab = tabs.find((t) => t.key === asked)?.key ?? 'account';
@@ -303,6 +302,7 @@ export const Settings = () => {
             {tab === 'account' && <MyAccount />}
             {tab === 'company' && <CompanySettings />}
             {tab === 'users' && <UsersPanel />}
+            {tab === 'roles' && <RolesPanel />}
             {tab === 'activity' && <ActivityPanel />}
         </DashboardLayout>
     );

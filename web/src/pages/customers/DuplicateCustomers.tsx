@@ -13,7 +13,7 @@ const plot = (p: { id: string; number: string; block: string }) => `${p.block ? 
 /** Customers that look like the same person, with a merge that keeps one record. */
 export const DuplicateCustomers = () => {
     const navigate = useNavigate();
-    const canWrite = useAuth().can('customers:write');
+    const canWrite = useAuth().can('customers:merge');
     const { data: groups, isLoading, error } = useDuplicateCustomers();
     const merge = useMergeCustomers();
     const [pending, setPending] = useState<{ keep: Person; from: Person } | null>(null);

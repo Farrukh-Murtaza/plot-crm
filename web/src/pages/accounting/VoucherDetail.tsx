@@ -32,7 +32,7 @@ export const VoucherDetail = () => {
     const { data: nav } = useVoucherNeighbors(id, context);
     const check = useCheckVoucher();
     const prefetch = usePrefetchVoucher();
-    const canCheck = can('journal:write');
+    const canCheck = can('journal:check');
     const { data: accounts = [] } = useAccounts();
     const { data: vendors = [] } = useVendors();
     const { data: projects = [] } = useProjects();
@@ -77,7 +77,7 @@ export const VoucherDetail = () => {
 
     const totalDebit = v?.lines.reduce((s, l) => s + Number(l.debit), 0) ?? 0;
     const totalCredit = v?.lines.reduce((s, l) => s + Number(l.credit), 0) ?? 0;
-    const canReverse = v && can('journal:write') && v.status === 'POSTED' && REVERSIBLE.includes(v.sourceType);
+    const canReverse = v && can('journal:reverse') && v.status === 'POSTED' && REVERSIBLE.includes(v.sourceType);
 
     return (
         <DashboardLayout

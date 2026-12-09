@@ -35,6 +35,7 @@ import BulkExpenses from './pages/society/BulkExpenses';
 import BulkReceipts from './pages/receipts/BulkReceipts';
 import MonthlyDues from './pages/society/MonthlyDues';
 import { RequireAuth } from './auth/RequireAuth';
+import { STATEMENT_PERMISSIONS } from './auth/AuthContext';
 import { BrandHead } from './components/brand/Brand';
 
 /**
@@ -57,15 +58,15 @@ function App() {
         <Route path="/change-password" element={<ChangePassword />} />
 
         {/* Staff */}
-        <Route path="/dashboard" element={<RequireAuth permission="properties:read"><Dashboard /></RequireAuth>} />
+        <Route path="/dashboard" element={<RequireAuth permission="dashboard:view"><Dashboard /></RequireAuth>} />
         <Route path="/properties" element={<RequireAuth permission="properties:read"><PropertiesMap /></RequireAuth>} />
         <Route path="/properties/:id" element={<RequireAuth permission="properties:read"><PropertiesDetail /></RequireAuth>} />
         <Route path="/customers" element={<RequireAuth permission="customers:read"><Customers /></RequireAuth>} />
         <Route path="/customers/duplicates" element={<RequireAuth permission="customers:read"><DuplicateCustomers /></RequireAuth>} />
         <Route path="/activity" element={<Navigate to="/settings?tab=activity" replace />} />
-        <Route path="/reports" element={<RequireAuth permission="reports:read"><Reports /></RequireAuth>} />
+        <Route path="/reports" element={<RequireAuth permission="reports:portfolio"><Reports /></RequireAuth>} />
         {/* Every staff member: "My account" tab; the other tabs check their own permissions. */}
-        <Route path="/settings" element={<RequireAuth permission="properties:read"><Settings /></RequireAuth>} />
+        <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
         <Route path="/payments/bulk" element={<RequireAuth permission="payments:write"><BulkReceipts /></RequireAuth>} />
         <Route path="/payments/:id/receipt" element={<RequireAuth permission="payments:read"><ReceiptPage /></RequireAuth>} />
         <Route path="/properties/:id/statement" element={<RequireAuth permission="payments:read"><StatementPage /></RequireAuth>} />
@@ -76,8 +77,8 @@ function App() {
         <Route path="/projects" element={<RequireAuth permission="properties:read"><Projects /></RequireAuth>} />
         <Route path="/projects/:id" element={<RequireAuth permission="properties:read"><ProjectDetail /></RequireAuth>} />
         <Route path="/expenses/bulk" element={<RequireAuth permission="expenses:write"><BulkExpenses /></RequireAuth>} />
-        <Route path="/expenses" element={<RequireAuth permission="accounts:read"><Expenses /></RequireAuth>} />
-        <Route path="/vendors/:id" element={<RequireAuth permission="accounts:read"><VendorLedger /></RequireAuth>} />
+        <Route path="/expenses" element={<RequireAuth anyOf={['expenses:read', 'accounts:read']}><Expenses /></RequireAuth>} />
+        <Route path="/vendors/:id" element={<RequireAuth anyOf={['expenses:read', 'accounts:read']}><VendorLedger /></RequireAuth>} />
         <Route path="/dues" element={<RequireAuth permission="payments:read"><MonthlyDues /></RequireAuth>} />
 
         {/* Accounts */}
@@ -87,7 +88,7 @@ function App() {
         <Route path="/vouchers/new" element={<RequireAuth permission="journal:write"><VoucherForm /></RequireAuth>} />
         <Route path="/vouchers/bulk" element={<RequireAuth permission="journal:write"><BulkCashBook /></RequireAuth>} />
         <Route path="/vouchers/:id" element={<RequireAuth permission="journal:read"><VoucherDetail /></RequireAuth>} />
-        <Route path="/statements" element={<RequireAuth permission="reports:read"><FinancialStatements /></RequireAuth>} />
+        <Route path="/statements" element={<RequireAuth anyOf={STATEMENT_PERMISSIONS}><FinancialStatements /></RequireAuth>} />
         <Route path="/fiscal-periods" element={<RequireAuth permission="accounts:read"><FiscalPeriods /></RequireAuth>} />
 
         {/* Customer portal */}

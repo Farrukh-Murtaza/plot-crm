@@ -65,7 +65,7 @@ export const PortalLoginPanel = ({ customer, onDone }: PortalLoginPanelProps) =>
                     onSubmit={(e) => {
                         e.preventDefault();
                         create.mutate(
-                            { name: customer.name, role: 'CUSTOMER', personId: customer.id, phone: phone.trim() || undefined, email: email.trim() || undefined },
+                            { name: customer.name, personId: customer.id, phone: phone.trim() || undefined, email: email.trim() || undefined },
                             { onSuccess: (r) => setPassword(r.temporaryPassword ?? null) },
                         );
                     }}

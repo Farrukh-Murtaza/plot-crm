@@ -12,14 +12,16 @@ import {
 } from '../../api/accounting';
 import { errorMessage } from '../../api/client';
 import { useSettings } from '../../data/settings';
+import { useAuth } from '../../auth/useAuth';
+import type { Permission } from '../../auth/AuthContext';
 import { formatDate } from '../../utils/helper';
 import { formatAmount, thisFiscalYear, thisMonth } from '../../utils/accounting';
 
 type Tab = 'trial' | 'pl' | 'bs';
-const TABS: { id: Tab; label: string }[] = [
-    { id: 'pl', label: 'Profit & Loss' },
-    { id: 'bs', label: 'Balance Sheet' },
-    { id: 'trial', label: 'Trial Balance' },
+const ALL_TABS: { id: Tab; label: string; permission: Permission }[] = [
+    { id: 'pl', label: 'Profit & Loss', permission: 'reports:income-statement' },
+    { id: 'bs', label: 'Balance Sheet', permission: 'reports:balance-sheet' },
+    { id: 'trial', label: 'Trial Balance', permission: 'reports:trial-balance' },
 ];
 
 const asOfText = (d?: string) => (d ? `as of ${formatDate(d)}` : 'to date');
@@ -27,7 +29,11 @@ const asOfText = (d?: string) => (d ? `as of ${formatDate(d)}` : 'to date');
 export const FinancialStatements = () => {
     // ?tab=pl&from=…&to=… opens a statement for a period (linked from the dashboard).
     const [search] = useSearchParams();
-    const [tab, setTab] = useState<Tab>(() => (['pl', 'bs', 'trial'].includes(search.get('tab') ?? '') ? (search.get('tab') as Tab) : 'pl'));
+    const { can } = useAuth();
+    // Only the statements this role may see.
+    const TABS = ALL_TABS.filter((t) => can(t.permission));
+    const [picked, setTab] = useState<Tab>(() => (search.get('tab') as Tab) ?? 'pl');
+    const tab = TABS.find((t) => t.id === picked)?.id ?? TABS[0]?.id ?? 'pl';
     const [range, setRange] = useState<{ from?: string; to?: string }>(() => {
         if (search.get('from') || search.get('to')) return { from: search.get('from') ?? undefined, to: search.get('to') ?? undefined };
         const fy = thisFiscalYear();

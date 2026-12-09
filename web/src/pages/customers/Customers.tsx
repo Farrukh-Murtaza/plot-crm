@@ -205,14 +205,14 @@ export const Customers = () => {
                                                 >
                                                     <Pencil size={16} className="text-muted-foreground" />
                                                 </button>
-                                                <button
+                                                {can('customers:delete') && <button
                                                     type="button"
                                                     onClick={() => setDeleteTarget(person)}
                                                     className="p-2 rounded-lg hover:bg-muted transition-colors"
                                                     aria-label={`Delete ${person.name}`}
                                                 >
                                                     <Trash2 size={16} className="text-danger" />
-                                                </button>
+                                                </button>}
                                                 </>)}
                                             </div>
                                         </td>

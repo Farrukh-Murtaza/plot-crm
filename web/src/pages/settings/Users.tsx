@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { KeyRound, Plus } from 'lucide-react';
 import { Button, Card, Modal, Select, TextField } from '../../components/ui';
-import { useCreateLogin, useLogins, useResetLoginPassword, useUpdateLogin, type Login } from '../../api/portal';
+import { useCreateLogin, useLogins, useResetLoginPassword, useRoles, useUpdateLogin, type Login, type RoleInfo } from '../../api/portal';
 import { errorMessage } from '../../api/client';
 import { useAuth } from '../../auth/useAuth';
 import { formatDate } from '../../utils/helper';
 import { TemporaryPassword } from '../customers/PortalLoginPanel';
 import { WhoTabs } from './WhoTabs';
-import { ROLE_HELP, useWho } from './who';
+import { useWho } from './who';
 
-const ROLE_LABEL = { ADMIN: 'Admin', ACCOUNTANT: 'Accountant', CUSTOMER: 'Customer' } as const;
+/** Staff roles for a picker, with each role's description as its hint. */
+const staffRoleOptions = (roles: RoleInfo[]) => roles.filter((r) => r.kind === 'STAFF').map((r) => ({ value: r.id, label: r.name }));
 
 /** Sign-in accounts: staff, and customers' portal logins. Shown as a tab in Settings. */
 export const UsersPanel = () => {
@@ -18,7 +19,7 @@ export const UsersPanel = () => {
     const { data: logins = [], isLoading, error } = useLogins();
     const [adding, setAdding] = useState(false);
     const [target, setTarget] = useState<Login | null>(null);
-    const shown = logins.filter((l) => (tab === 'staff' ? l.role !== 'CUSTOMER' : l.role === 'CUSTOMER'));
+    const shown = logins.filter((l) => (tab === 'staff' ? l.role === 'STAFF' : l.role === 'CUSTOMER'));
 
     return (
         <>
@@ -52,7 +53,7 @@ export const UsersPanel = () => {
                                 <tr key={l.id} className={`border-b border-border/50 ${l.isActive ? '' : 'opacity-60'}`}>
                                     <td className="px-4 py-2 font-medium text-foreground">{l.name}{l.id === me?.id && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}</td>
                                     <td className="px-4 py-2 text-muted-foreground">{[l.email, l.phone].filter(Boolean).join(' · ')}</td>
-                                    <td className="px-4 py-2">{ROLE_LABEL[l.role]}</td>
+                                    <td className="px-4 py-2">{l.roleName}</td>
                                     <td className="px-4 py-2 text-muted-foreground">{l.lastLoginAt ? formatDate(l.lastLoginAt) : 'Never'}</td>
                                     <td className="px-4 py-2">
                                         {!l.isActive ? <span className="text-danger">Switched off</span>
@@ -85,7 +86,9 @@ export const UsersPanel = () => {
 
 const AddStaffForm = ({ onDone }: { onDone: () => void }) => {
     const create = useCreateLogin();
-    const [form, setForm] = useState({ name: '', email: '', phone: '', role: 'ACCOUNTANT' as 'ADMIN' | 'ACCOUNTANT' });
+    const { data: roles = [] } = useRoles();
+    const [form, setForm] = useState({ name: '', email: '', phone: '', roleId: '' });
+    const role = roles.find((r) => r.id === form.roleId);
     const [created, setCreated] = useState<{ password: string; signInWith: string } | null>(null);
 
     if (created) {
@@ -103,7 +106,7 @@ const AddStaffForm = ({ onDone }: { onDone: () => void }) => {
             onSubmit={(e) => {
                 e.preventDefault();
                 create.mutate(
-                    { name: form.name.trim(), email: form.email.trim() || undefined, phone: form.phone.trim() || undefined, role: form.role },
+                    { name: form.name.trim(), email: form.email.trim() || undefined, phone: form.phone.trim() || undefined, roleId: form.roleId },
                     { onSuccess: (r) => setCreated({ password: r.temporaryPassword ?? '', signInWith: r.email ?? r.phone ?? '' }) },
                 );
             }}
@@ -113,16 +116,16 @@ const AddStaffForm = ({ onDone }: { onDone: () => void }) => {
             <TextField label="Mobile (optional)" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
             <Select
                 label="Role"
-                value={form.role}
-                onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as 'ADMIN' | 'ACCOUNTANT' }))}
-                options={[{ value: 'ACCOUNTANT', label: 'Accountant' }, { value: 'ADMIN', label: 'Admin' }]}
-                placeholder=""
+                value={form.roleId}
+                onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))}
+                options={staffRoleOptions(roles)}
+                placeholder="Choose a role"
             />
-            <p className="-mt-2 text-xs text-muted-foreground">{ROLE_HELP[form.role]}</p>
+            {role?.description && <p className="-mt-2 text-xs text-muted-foreground">{role.description}</p>}
             {create.error && <p role="alert" className="text-sm text-danger">{errorMessage(create.error)}</p>}
             <div className="flex gap-3 border-t border-border pt-4">
                 <Button type="button" variant="secondary" className="flex-1" onClick={onDone}>Cancel</Button>
-                <Button type="submit" className="flex-1" loading={create.isPending} disabled={!form.email.trim() && !form.phone.trim()}>Create Login</Button>
+                <Button type="submit" className="flex-1" loading={create.isPending} disabled={!form.roleId || (!form.email.trim() && !form.phone.trim())}>Create Login</Button>
             </div>
         </form>
     );
@@ -131,20 +134,24 @@ const AddStaffForm = ({ onDone }: { onDone: () => void }) => {
 const ManageLogin = ({ login, isMe, onDone }: { login: Login; isMe: boolean; onDone: () => void }) => {
     const reset = useResetLoginPassword();
     const update = useUpdateLogin();
+    const { data: roles = [] } = useRoles();
     const [password, setPassword] = useState<string | null>(null);
     const err = reset.error ?? update.error;
 
     return (
         <div className="space-y-4">
             {password && <TemporaryPassword password={password} signInWith={login.email ?? login.phone ?? ''} />}
-            {login.role !== 'CUSTOMER' && !isMe && (
-                <Select
-                    label="Role"
-                    value={login.role}
-                    onChange={(e) => update.mutate({ id: login.id, role: e.target.value as 'ADMIN' | 'ACCOUNTANT' })}
-                    options={[{ value: 'ACCOUNTANT', label: 'Accountant' }, { value: 'ADMIN', label: 'Admin' }]}
-                    placeholder=""
-                />
+            {login.role === 'STAFF' && !isMe && (
+                <div>
+                    <Select
+                        label="Role"
+                        value={login.roleId}
+                        onChange={(e) => update.mutate({ id: login.id, roleId: e.target.value })}
+                        options={staffRoleOptions(roles)}
+                        placeholder=""
+                    />
+                    <p className="mt-1 text-xs text-muted-foreground">Takes effect on their next click. No need to sign out.</p>
+                </div>
             )}
             <div className="flex flex-wrap gap-2">
                 {!isMe && (

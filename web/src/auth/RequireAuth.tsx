@@ -22,22 +22,24 @@ interface RequireAuthProps {
     children: ReactNode;
     /** The page needs this permission. Omit for "any signed-in user". */
     permission?: Permission;
+    /** Or: the page needs at least one of these. */
+    anyOf?: Permission[];
 }
 
 /**
  * Guards a route. This is only for a sensible UI: the server checks the same
  * permission on every request, so hiding a page is never the security boundary.
  */
-export const RequireAuth = ({ children, permission }: RequireAuthProps) => {
+export const RequireAuth = ({ children, permission, anyOf }: RequireAuthProps) => {
     const { status, user, can } = useAuth();
     const location = useLocation();
 
     if (status === 'loading') return <FullPageSpinner />;
     if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
     if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
-    if (permission && !can(permission)) {
+    if ((permission && !can(permission)) || (anyOf && !anyOf.some(can))) {
         // A customer who follows a staff link goes to their portal instead of a dead end.
-        return user.role === 'CUSTOMER' ? <Navigate to={homePath(user.role)} replace /> : <Forbidden />;
+        return user.role === 'CUSTOMER' ? <Navigate to={homePath(user)} replace /> : <Forbidden />;
     }
     return children;
 };

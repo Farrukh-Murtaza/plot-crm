@@ -1,29 +1,52 @@
 import { createContext } from 'react';
 import type { AuthUser } from '../api/client';
 
-/** Mirrors server/src/auth/permissions.ts. */
+/** Mirrors server/src/auth/permissions.ts. Roles (Settings → Roles & permissions) are made of these. */
 export type Permission =
-    | 'users:manage'
-    | 'settings:manage'
+    | 'dashboard:view'
+    | 'dashboard:money'
     | 'customers:read'
     | 'customers:write'
+    | 'customers:merge'
+    | 'customers:delete'
     | 'properties:read'
     | 'properties:write'
     | 'sales:write'
+    | 'sales:cancel'
     | 'payments:read'
     | 'payments:write'
-    | 'accounts:read'
-    | 'accounts:write'
+    | 'payments:edit'
+    | 'payments:void'
+    | 'expenses:read'
+    | 'expenses:write'
+    | 'expenses:edit'
+    | 'expenses:void'
+    | 'vendors:manage'
     | 'journal:read'
     | 'journal:write'
+    | 'journal:edit'
+    | 'journal:reverse'
+    | 'journal:check'
+    | 'accounts:read'
+    | 'accounts:write'
     | 'periods:manage'
-    | 'projects:write'
-    | 'expenses:write'
     | 'billing:write'
+    | 'projects:write'
+    | 'reports:portfolio'
+    | 'reports:trial-balance'
+    | 'reports:income-statement'
+    | 'reports:balance-sheet'
+    | 'reports:export'
     | 'website:manage'
     | 'enquiries:manage'
-    | 'reports:read'
+    | 'users:manage'
+    | 'roles:manage'
+    | 'settings:manage'
+    | 'audit:read'
     | 'portal:self';
+
+/** The Statements page shows a tab for each of these the user has. */
+export const STATEMENT_PERMISSIONS: Permission[] = ['reports:trial-balance', 'reports:income-statement', 'reports:balance-sheet'];
 
 export interface AuthState {
     /** 'loading' only while the app checks the refresh cookie on start-up. */

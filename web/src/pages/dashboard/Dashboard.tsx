@@ -24,7 +24,7 @@ const Section = ({ title, counts, children }: { title: string; counts?: boolean;
 
 export const Dashboard = () => {
     const { user, can } = useAuth();
-    const canSeeNumbers = can('reports:read');
+    const canSeeNumbers = can('dashboard:money');
     const canBooks = can('accounts:read');
     const { data, isLoading, error } = useOverview(canSeeNumbers);
     const { data: cheques = [] } = useUnclearedCheques(can('payments:read'));

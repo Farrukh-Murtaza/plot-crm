@@ -56,7 +56,7 @@ export const Expenses = () => {
                 )}
             </div>
 
-            {tab === 'bills' ? <BillsTab canWrite={canWrite} /> : <VendorsTab canWrite={canWrite} />}
+            {tab === 'bills' ? <BillsTab canWrite={canWrite} /> : <VendorsTab canWrite={can('vendors:manage')} />}
 
             <Modal isOpen={recording} onClose={() => { record.reset(); setRecording(false); }} title="Record Expense" maxWidth="2xl">
                 {recording && (

@@ -23,7 +23,7 @@ import { SidebarNavItem } from "./SidebarNavItem";
 import { useAuth } from "../../auth/useAuth";
 import { useCompanyName } from "../../api/website";
 import { BrandMark } from "../brand/Brand";
-import type { Permission } from "../../auth/AuthContext";
+import { STATEMENT_PERMISSIONS, type Permission } from "../../auth/AuthContext";
 
 interface SidebarProps {
     collapsed: boolean;
@@ -37,7 +37,10 @@ interface NavItem {
     icon: React.ElementType;
     href: string;
     /** Hidden unless the user has this permission (the server enforces it too). */
-    permission?: Permission;
+    /** Shown if the user has this permission, or any one of a list. */
+    permission?: Permission | Permission[];
+    /** Hidden if the user has any of these (a fallback link for narrower roles). */
+    unless?: Permission[];
 }
 
 const navigation: NavItem[] = [
@@ -45,6 +48,7 @@ const navigation: NavItem[] = [
         label: "Dashboard",
         icon: LayoutDashboard,
         href: "/dashboard",
+        permission: "dashboard:view",
     },
     {
         label: "Properties",
@@ -62,7 +66,7 @@ const navigation: NavItem[] = [
         label: "Reports",
         icon: BarChart3,
         href: "/reports",
-        permission: "reports:read",
+        permission: "reports:portfolio",
     },
     {
         label: "Website",
@@ -75,7 +79,8 @@ const navigation: NavItem[] = [
 /** Running the society: shown under a "Society" heading. */
 const societyNavigation: NavItem[] = [
     { label: "Projects", icon: HardHat, href: "/projects", permission: "properties:read" },
-    { label: "Expenses", icon: Receipt, href: "/expenses", permission: "accounts:read" },
+    { label: "Expenses", icon: Receipt, href: "/expenses", permission: ["expenses:read", "accounts:read"] },
+    { label: "Record Expenses", icon: Receipt, href: "/expenses/bulk", permission: "expenses:write", unless: ["expenses:read", "accounts:read"] },
     { label: "Monthly Dues", icon: CalendarClock, href: "/dues", permission: "payments:read" },
     { label: "Day's Collections", icon: HandCoins, href: "/payments/bulk", permission: "payments:write" },
 ];
@@ -85,7 +90,7 @@ const accountsNavigation: NavItem[] = [
     { label: "Chart of Accounts", icon: BookOpen, href: "/accounts", permission: "accounts:read" },
     { label: "Vouchers", icon: FileSpreadsheet, href: "/vouchers", permission: "journal:read" },
     { label: "Cash Book Entry", icon: Rows3, href: "/vouchers/bulk", permission: "journal:write" },
-    { label: "Statements", icon: Landmark, href: "/statements", permission: "reports:read" },
+    { label: "Statements", icon: Landmark, href: "/statements", permission: STATEMENT_PERMISSIONS },
     { label: "Fiscal Periods", icon: CalendarRange, href: "/fiscal-periods", permission: "accounts:read" },
 ];
 
@@ -96,7 +101,7 @@ export const Sidebar = ({
 }: SidebarProps) => {
     const { can, signOut } = useAuth();
     const companyName = useCompanyName();
-    const allowed = (item: NavItem) => !item.permission || can(item.permission);
+    const allowed = ({ permission: p, unless }: NavItem) => (!p || (Array.isArray(p) ? p.some(can) : can(p))) && !unless?.some(can);
     const items = navigation.filter(allowed);
     const sections = [
         { title: "Society", items: societyNavigation.filter(allowed) },
@@ -201,9 +206,7 @@ export const Sidebar = ({
 
             {/* Bottom Navigation */}
             <div className="border-t border-border p-3 space-y-1">
-                {can("properties:read") && (
-                    <SidebarNavItem label="Settings" icon={Settings} to="/settings" collapsed={collapsed} />
-                )}
+                <SidebarNavItem label="Settings" icon={Settings} to="/settings" collapsed={collapsed} />
                 <button
                     type="button"
                     onClick={() => void signOut()}

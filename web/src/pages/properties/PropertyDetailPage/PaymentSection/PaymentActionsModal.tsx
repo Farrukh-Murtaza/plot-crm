@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Ban, CheckCircle2, Undo2 } from 'lucide-react';
 import { Button, Modal, TextField } from '../../../../components/ui';
 import { useClearCheque, useVoidPayment } from '../../../../api/queries';
+import { useAuth } from '../../../../auth/useAuth';
 import { errorMessage } from '../../../../api/client';
 import type { Payment } from '../../../../types/types';
 import { formatCurrency, formatDate } from '../../../../utils/helper';
@@ -18,6 +19,7 @@ const todayPk = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi
 export const PaymentActionsModal = ({ payment, onClose }: { payment: Payment | null; onClose: () => void }) => {
     const clear = useClearCheque();
     const voidIt = useVoidPayment();
+    const canVoid = useAuth().can('payments:void');
     const [action, setAction] = useState<Action | null>(null);
     const [date, setDate] = useState(todayPk());
     const [reason, setReason] = useState('');
@@ -56,7 +58,7 @@ export const PaymentActionsModal = ({ payment, onClose }: { payment: Payment | n
     const choices: { id: Action; label: string; hint: string; icon: typeof Ban; show: boolean }[] = [
         { id: 'clear', label: 'Cheque cleared', hint: 'The bank has credited this cheque. Moves it from Cheques in Hand to the bank account.', icon: CheckCircle2, show: canClear },
         { id: 'bounce', label: 'Cheque bounced', hint: 'The bank returned it unpaid. The amount stops counting and the plot balance goes back up.', icon: Undo2, show: isCheque },
-        { id: 'void', label: 'Void this payment', hint: 'Entered by mistake (wrong plot, wrong amount, entered twice). It stays on file, crossed out.', icon: Ban, show: true },
+        { id: 'void', label: 'Void this payment', hint: 'Entered by mistake (wrong plot, wrong amount, entered twice). It stays on file, crossed out.', icon: Ban, show: canVoid },
     ];
 
     return (

@@ -17,7 +17,7 @@ export const ChangePassword = () => {
 
     const handleSubmit = async (newPassword: string, currentPassword: string) => {
         const session = await changePassword(currentPassword, newPassword);
-        navigate(homePath(session.user.role), { replace: true });
+        navigate(homePath(session.user), { replace: true });
     };
 
     return (

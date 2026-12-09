@@ -94,7 +94,7 @@ export const LandingPage = () => {
 
     const total = site?.plots.length ?? 0;
     const available = site?.plots.filter((p) => p.status === 'available').length ?? 0;
-    const appLink = authStatus === 'signedIn' && user ? homePath(user.role) : '/login';
+    const appLink = authStatus === 'signedIn' && user ? homePath(user) : '/login';
 
     return (
         <div className="lp" lang={lang} dir={lang === 'ur' ? 'rtl' : 'ltr'}>

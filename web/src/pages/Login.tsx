@@ -54,7 +54,7 @@ const Login: React.FC = () => {
                 return;
             }
             const from = (location.state as { from?: string } | null)?.from;
-            navigate(from && signedIn.role !== 'CUSTOMER' ? from : homePath(signedIn.role), { replace: true });
+            navigate(from && signedIn.role !== 'CUSTOMER' ? from : homePath(signedIn), { replace: true });
         } catch (err) {
             setError(errorMessage(err));
         } finally {
@@ -65,7 +65,7 @@ const Login: React.FC = () => {
     if (status === 'loading') return <FullPageSpinner />;
     // Already signed in (e.g. opened the login page in a new tab).
     if (user && !loading) {
-        return <Navigate to={user.mustChangePassword ? '/change-password' : homePath(user.role)} replace />;
+        return <Navigate to={user.mustChangePassword ? '/change-password' : homePath(user)} replace />;
     }
 
     return (

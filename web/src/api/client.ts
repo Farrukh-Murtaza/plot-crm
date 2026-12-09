@@ -38,7 +38,8 @@ export interface Session {
     user: AuthUser;
 }
 
-export type Role = 'ADMIN' | 'ACCOUNTANT' | 'CUSTOMER';
+/** Which side of the app a login belongs to. The role itself is roleId / roleName. */
+export type Role = 'STAFF' | 'CUSTOMER';
 
 export interface AuthUser {
     id: string;
@@ -46,6 +47,9 @@ export interface AuthUser {
     email: string | null;
     phone: string | null;
     role: Role;
+    roleId: string;
+    roleName: string;
+    isAdmin: boolean;
     personId: string | null;
     mustChangePassword: boolean;
     permissions: string[];

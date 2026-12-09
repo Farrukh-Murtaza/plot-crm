@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, qs, type Role } from './client';
 import type { ApiPayment, ApiPerson, ApiPropertyDetail, ApiSummary, Money, PlotRef } from './types';
 import type { PlotDues } from './society';
+import type { Permission } from '../auth/AuthContext';
 import type { PropertyStatus } from '../constants/property';
 
 /* ---------------------------------- portal ---------------------------------- */
@@ -105,6 +106,9 @@ export interface Login {
     email: string | null;
     phone: string | null;
     role: Role;
+    roleId: string;
+    roleName: string;
+    isAdmin: boolean;
     personId: string | null;
     isActive: boolean;
     mustChangePassword: boolean;
@@ -115,7 +119,7 @@ export interface Login {
 
 const LOGINS = ['logins'] as const;
 
-export const useLogins = (filter: { role?: Role; personId?: string } = {}, enabled = true) =>
+export const useLogins = (filter: { kind?: Role; personId?: string } = {}, enabled = true) =>
     useQuery({ queryKey: [...LOGINS, filter], queryFn: () => api.get<Login[]>(`/users${qs(filter)}`), enabled });
 
 const useInvalidateLogins = () => {
@@ -127,7 +131,7 @@ const useInvalidateLogins = () => {
 export const useCreateLogin = () => {
     const invalidate = useInvalidateLogins();
     return useMutation({
-        mutationFn: (input: { name: string; email?: string; phone?: string; role: Role; personId?: string }) =>
+        mutationFn: (input: { name: string; email?: string; phone?: string; roleId?: string; personId?: string }) =>
             api.post<Login & { temporaryPassword?: string }>('/users', input),
         onSuccess: invalidate,
     });
@@ -136,7 +140,7 @@ export const useCreateLogin = () => {
 export const useUpdateLogin = () => {
     const invalidate = useInvalidateLogins();
     return useMutation({
-        mutationFn: ({ id, ...input }: { id: string; name?: string; email?: string | null; phone?: string | null; role?: 'ADMIN' | 'ACCOUNTANT'; isActive?: boolean }) =>
+        mutationFn: ({ id, ...input }: { id: string; name?: string; email?: string | null; phone?: string | null; roleId?: string; isActive?: boolean }) =>
             api.patch<Login>(`/users/${id}`, input),
         onSuccess: invalidate,
     });
@@ -148,4 +152,52 @@ export const useResetLoginPassword = () => {
         mutationFn: (id: string) => api.post<{ temporaryPassword: string }>(`/users/${id}/reset-password`),
         onSuccess: invalidate,
     });
+};
+
+/* ----------------------------------- roles ---------------------------------- */
+
+export interface RoleInfo {
+    id: string;
+    key: string | null;
+    name: string;
+    description: string | null;
+    kind: Role;
+    isSystem: boolean;
+    /** Admin and Customer can't be changed. */
+    locked: boolean;
+    permissions: Permission[];
+    users: number;
+}
+
+export interface PermissionGroup {
+    key: string;
+    label: string;
+    permissions: { key: Permission; label: string; help: string }[];
+}
+
+const ROLES = ['roles'] as const;
+
+export const useRoles = (enabled = true) => useQuery({ queryKey: ROLES, queryFn: () => api.get<RoleInfo[]>('/roles'), enabled });
+
+export const usePermissionCatalogue = () =>
+    useQuery({ queryKey: [...ROLES, 'catalogue'], queryFn: () => api.get<PermissionGroup[]>('/roles/catalogue'), staleTime: Infinity });
+
+type RoleInput = { name: string; description?: string | null; permissions: Permission[] };
+
+const useInvalidateRoles = () => {
+    const qc = useQueryClient();
+    return () => Promise.all([qc.invalidateQueries({ queryKey: ROLES }), qc.invalidateQueries({ queryKey: LOGINS })]);
+};
+
+export const useSaveRole = () => {
+    const invalidate = useInvalidateRoles();
+    return useMutation({
+        mutationFn: ({ id, ...input }: RoleInput & { id?: string }) => (id ? api.patch<RoleInfo>(`/roles/${id}`, input) : api.post<RoleInfo>('/roles', input)),
+        onSuccess: invalidate,
+    });
+};
+
+export const useDeleteRole = () => {
+    const invalidate = useInvalidateRoles();
+    return useMutation({ mutationFn: (id: string) => api.delete(`/roles/${id}`), onSuccess: invalidate });
 };

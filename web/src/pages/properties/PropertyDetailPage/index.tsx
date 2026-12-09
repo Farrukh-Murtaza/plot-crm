@@ -178,7 +178,7 @@ export const PropertyDetailPage = () => {
         ...(canSell && isOwned ? [{ label: 'Edit Price / Plan', icon: Edit, onClick: () => setOpenModal('editPlot') }] : []),
         ...(can('properties:write') ? [{ label: 'Upload Document', icon: Upload, onClick: () => setOpenModal('upload') }] : []),
         { label: 'Print this page', icon: Printer, onClick: () => window.print() },
-        ...(canSell && isOwned ? [{ label: 'Cancel Booking', icon: Ban, onClick: () => setOpenModal('cancelSale'), danger: true }] : []),
+        ...(can('sales:cancel') && isOwned ? [{ label: 'Cancel Booking', icon: Ban, onClick: () => setOpenModal('cancelSale'), danger: true }] : []),
     ];
 
     return (
