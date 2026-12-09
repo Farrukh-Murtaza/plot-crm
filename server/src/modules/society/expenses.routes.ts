@@ -3,10 +3,13 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { Decimal, ZERO, dateSchema, moneySchema } from '../../lib/money.js';
-import { notFound, unprocessable } from '../../lib/errors.js';
+import { conflict, notFound, unprocessable } from '../../lib/errors.js';
+import { formatDate } from '../../lib/dates.js';
 import { idParam } from '../../lib/params.js';
 import { authenticate, currentUser, requireAnyPermission, requirePermission } from '../../middleware/auth.js';
-import { postJournalEntry } from '../journal/journal.service.js';
+import { amendEntry, formatEntryNo, postJournalEntry, recordRevision, revisionsOf, reverseJournalEntry } from '../journal/journal.service.js';
+import type { PaymentMethod } from '../../generated/prisma/client.js';
+import { toDateString } from '../../lib/money.js';
 import { billEntry, billPaymentEntry } from '../posting/postingRules.js';
 import { PAYMENT_METHODS } from '../payments/payments.routes.js';
 
@@ -39,10 +42,29 @@ const PayBody = z.object({
     reference: z.string().trim().max(100).optional(),
 });
 
+/** A correction to a saved expense: only what changes, and why. paidBy "credit" = owed to the vendor. */
+const EditBillBody = z.object({
+    date: dateSchema.optional(),
+    billNo: z.string().trim().max(60).nullable().optional(),
+    description: z.string().trim().min(1).max(500).optional(),
+    amount: moneySchema.optional(),
+    vendorId: z.string().min(1).nullable().optional(),
+    projectId: z.string().min(1).nullable().optional(),
+    accountId: z.string().min(1).optional(),
+    paidBy: z.enum([...PAYMENT_METHODS, 'credit']).optional(),
+    reason: z.string().trim().min(3, 'Say why it is being changed').max(300),
+});
+
+const VoidBillBody = z.object({
+    date: dateSchema.optional(),
+    reason: z.string().trim().min(3, 'Say why it is being voided').max(300),
+});
+
 const BillQuery = z.object({
     vendorId: z.string().optional(),
     projectId: z.string().optional(),
-    status: z.enum(['unpaid', 'paid']).optional(),
+    /** void: only voided ones. Otherwise voided bills are left out. */
+    status: z.enum(['unpaid', 'paid', 'void']).optional(),
     from: dateSchema.optional(),
     to: dateSchema.optional(),
     q: z.string().trim().max(100).optional(),
@@ -60,10 +82,14 @@ const billInclude = {
 
 type BillRow = Prisma.BillGetPayload<{ include: typeof billInclude }>;
 
-const withBalance = (b: BillRow) => {
+/** A bill with what's paid and owed. status: paid / partial / unpaid, or void (cancelled, owes nothing). */
+const withBalance = <T extends Pick<BillRow, 'amount' | 'status' | 'payments'>>({ status: billStatus, ...b }: T) => {
     const paidAmount = b.payments.reduce((s, p) => s.plus(p.amount), ZERO);
-    return { ...b, paidAmount, balance: b.amount.minus(paidAmount), status: paidAmount.gte(b.amount) ? 'paid' : paidAmount.gt(0) ? 'partial' : 'unpaid' };
+    const status: 'void' | 'paid' | 'partial' | 'unpaid' =
+        billStatus === 'VOID' ? 'void' : paidAmount.gte(b.amount) ? 'paid' : paidAmount.gt(0) ? 'partial' : 'unpaid';
+    return { ...b, paidAmount, balance: status === 'void' ? ZERO : b.amount.minus(paidAmount), status };
 };
+export { withBalance as billWithBalance };
 
 /* ---------------------------------- vendors --------------------------------- */
 
@@ -74,8 +100,8 @@ vendorsRouter.use(authenticate);
 vendorsRouter.get('/', requireAnyPermission('expenses:read', 'expenses:write', 'journal:write', 'accounts:read'), async (_req, res) => {
     const [vendors, bills, paid, booked] = await Promise.all([
         prisma.vendor.findMany({ orderBy: { name: 'asc' } }),
-        prisma.bill.groupBy({ by: ['vendorId'], where: { vendorId: { not: null } }, _sum: { amount: true }, _count: { _all: true } }),
-        prisma.billPayment.findMany({ where: { bill: { vendorId: { not: null } } }, select: { amount: true, bill: { select: { vendorId: true } } } }),
+        prisma.bill.groupBy({ by: ['vendorId'], where: { vendorId: { not: null }, status: 'ACTIVE' }, _sum: { amount: true }, _count: { _all: true } }),
+        prisma.billPayment.findMany({ where: { bill: { vendorId: { not: null }, status: 'ACTIVE' } }, select: { amount: true, bill: { select: { vendorId: true } } } }),
         prisma.journalLine.groupBy({ by: ['vendorId'], where: { vendorId: { not: null } }, _sum: { debit: true, credit: true }, _count: { _all: true } }),
     ]);
     const bookedBy = new Map(booked.map((b) => [b.vendorId!, { amount: (b._sum.debit ?? ZERO).minus(b._sum.credit ?? ZERO), count: b._count._all }]));
@@ -147,6 +173,7 @@ billsRouter.get('/', requireAnyPermission('expenses:read', 'accounts:read'), asy
         // A phase's expenses include its development works.
         ...(q.projectId && { OR: [{ projectId: q.projectId }, { project: { parentId: q.projectId } }] }),
         date: { gte: q.from, lte: q.to },
+        status: q.status === 'void' ? 'VOID' : 'ACTIVE',
         ...(q.q && { AND: [{ OR: [
             { description: { contains: q.q, mode: 'insensitive' } },
             { billNo: { contains: q.q, mode: 'insensitive' } },
@@ -169,10 +196,24 @@ billsRouter.get('/', requireAnyPermission('expenses:read', 'accounts:read'), asy
 billsRouter.get('/:id', requireAnyPermission('expenses:read', 'accounts:read'), async (req, res) => {
     const bill = await prisma.bill.findUnique({ where: { id: idParam(req) }, include: billInclude });
     if (!bill) throw notFound('Bill');
-    res.json(withBalance(bill));
+    res.json({ ...withBalance(bill), history: await revisionsOf({ entity: 'bill', entityId: bill.id }) });
 });
 
 type BillBodyT = z.infer<typeof BillBody>;
+
+/** The head must be something money is spent on; vendor and project must exist. */
+async function checkBillParts(tx: Prisma.TransactionClient, b: { accountId: string; vendorId?: string | null; projectId?: string | null }) {
+    const account = await tx.account.findUnique({ where: { id: b.accountId } });
+    if (!account || account.isGroup || !account.isActive) throw unprocessable('Choose an active expense or asset account');
+    if (!['EXPENSE', 'ASSET'].includes(account.type)) throw unprocessable('Expenses go to an expense account, or an asset account for capital work');
+    // Cash & bank (11xx) and customer receivables (1210–1230) are where money sits, not what it was spent on.
+    if (account.code.startsWith('11') || ['1210', '1220', '1230'].includes(account.code)) {
+        throw unprocessable('Choose what the money was spent on, not where it was paid from');
+    }
+    if (b.vendorId && !(await tx.vendor.findUnique({ where: { id: b.vendorId } }))) throw notFound('Vendor');
+    if (b.projectId && !(await tx.project.findUnique({ where: { id: b.projectId } }))) throw notFound('Project');
+    return account;
+}
 
 /** Record one bill / expense and post it to the books, inside the caller's transaction. */
 async function createBill(tx: Prisma.TransactionClient, body: BillBodyT, userId: string) {
@@ -180,15 +221,7 @@ async function createBill(tx: Prisma.TransactionClient, body: BillBodyT, userId:
     if (amount.lte(0)) throw unprocessable('The amount must be more than zero');
     if (!body.vendorId && !body.payNow) throw unprocessable('Choose the vendor this is owed to, or mark it as paid now');
 
-    const account = await tx.account.findUnique({ where: { id: body.accountId } });
-    if (!account || account.isGroup || !account.isActive) throw unprocessable('Choose an active expense or asset account');
-    if (!['EXPENSE', 'ASSET'].includes(account.type)) throw unprocessable('Expenses go to an expense account, or an asset account for capital work');
-    // Cash & bank (11xx) and customer receivables (1210–1230) are where money sits, not what it was spent on.
-    if (account.code.startsWith('11') || ['1210', '1220', '1230'].includes(account.code)) {
-        throw unprocessable('Choose what the money was spent on, not where it was paid from');
-    }
-    if (body.vendorId && !(await tx.vendor.findUnique({ where: { id: body.vendorId } }))) throw notFound('Vendor');
-    if (body.projectId && !(await tx.project.findUnique({ where: { id: body.projectId } }))) throw notFound('Project');
+    const account = await checkBillParts(tx, body);
 
     const created = await tx.bill.create({
         data: {
@@ -250,6 +283,7 @@ billsRouter.post('/:id/payments', requirePermission('expenses:write'), async (re
         await tx.$executeRaw`SELECT 1 FROM "bills" WHERE "id" = ${idParam(req)} FOR UPDATE`;
         const existing = await tx.bill.findUnique({ where: { id: idParam(req) }, include: billInclude });
         if (!existing) throw notFound('Bill');
+        if (existing.status === 'VOID') throw conflict('This expense is void');
         const { balance } = withBalance(existing);
         const amount = new Decimal(body.amount);
         if (amount.lte(0)) throw unprocessable('The amount must be more than zero');
@@ -271,4 +305,139 @@ billsRouter.post('/:id/payments', requirePermission('expenses:write'), async (re
         return tx.bill.findUniqueOrThrow({ where: { id: existing.id }, include: billInclude });
     });
     res.status(201).json(withBalance(bill));
+});
+
+/* --------------------------- edit / void with history -------------------------- */
+
+const pkr = (d: Decimal) => Number(d).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** An expense in words, for its history. */
+async function billSnapshot(tx: Prisma.TransactionClient, b: { date: Date; amount: Decimal; description: string; billNo: string | null; accountId: string; vendorId: string | null; projectId: string | null }, paidBy: string) {
+    const [account, vendor, project] = await Promise.all([
+        tx.account.findUnique({ where: { id: b.accountId }, select: { code: true, name: true } }),
+        b.vendorId ? tx.vendor.findUnique({ where: { id: b.vendorId }, select: { name: true } }) : null,
+        b.projectId ? tx.project.findUnique({ where: { id: b.projectId }, select: { name: true } }) : null,
+    ]);
+    return {
+        date: toDateString(b.date),
+        amount: pkr(b.amount),
+        account: account ? `${account.code} ${account.name}` : b.accountId,
+        vendor: vendor?.name ?? null,
+        project: project?.name ?? null,
+        billNo: b.billNo,
+        paidBy: paidBy === 'credit' ? 'on credit (owed to vendor)' : paidBy.replace('_', ' '),
+        description: b.description,
+    };
+}
+
+/**
+ * Edit an expense with history. Same bill; a change to the money or the head /
+ * vendor / project reverses its voucher and posts the corrected one, linked.
+ * Payments made later on a credit bill stay, so the amount can't drop below them.
+ */
+billsRouter.patch('/:id', requirePermission('expenses:edit'), async (req, res) => {
+    const { reason, ...c } = EditBillBody.parse(req.body);
+    const user = currentUser(req);
+    const id = idParam(req);
+    const bill = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "bills" WHERE "id" = ${id} FOR UPDATE`;
+        const bill = await tx.bill.findUnique({ where: { id }, include: { payments: { orderBy: { date: 'asc' } } } });
+        if (!bill) throw notFound('Expense');
+        if (bill.status === 'VOID') throw conflict('This expense is void; record a new one instead');
+
+        // Paid on the spot = a settlement with no voucher of its own; paid later = payments with vouchers.
+        const nowPaid = bill.payments.find((p) => !p.journalEntryId);
+        const later = bill.payments.filter((p) => p.journalEntryId);
+        const laterPaid = later.reduce((s, p) => s.plus(p.amount), ZERO);
+        const paidBy = nowPaid ? nowPaid.method : 'credit';
+
+        const next = {
+            date: c.date ?? bill.date,
+            amount: c.amount !== undefined ? new Decimal(c.amount) : bill.amount,
+            description: c.description ?? bill.description,
+            billNo: c.billNo === undefined ? bill.billNo : c.billNo || null,
+            accountId: c.accountId ?? bill.accountId,
+            vendorId: c.vendorId === undefined ? bill.vendorId : c.vendorId,
+            projectId: c.projectId === undefined ? bill.projectId : c.projectId,
+        };
+        const nextPaidBy = c.paidBy ?? paidBy;
+
+        if (next.amount.lte(0)) throw unprocessable('The amount must be more than zero');
+        await checkBillParts(tx, next);
+        if (nextPaidBy === 'credit' && !next.vendorId) throw unprocessable('An expense on credit needs the vendor it is owed to');
+        if (nextPaidBy !== paidBy && later.length) throw conflict('Payments have been made on this bill since; it can no longer switch between paid now and on credit');
+        if (next.amount.lt(laterPaid)) throw unprocessable(`Rs ${pkr(laterPaid)} has already been paid on this bill, so the amount can't be less than that`);
+        if (later[0] && next.date > later[0].date) throw unprocessable(`The date can't be after the first payment on it (${formatDate(later[0].date)})`);
+
+        const before = await billSnapshot(tx, bill, paidBy);
+        const after = await billSnapshot(tx, next, nextPaidBy);
+        if (JSON.stringify(before) === JSON.stringify(after)) throw unprocessable('Nothing was changed');
+
+        await tx.bill.update({ where: { id }, data: next });
+        // Keep the "paid now" settlement in step with the bill.
+        if (nextPaidBy === 'credit') {
+            if (nowPaid) await tx.billPayment.delete({ where: { id: nowPaid.id } });
+        } else if (nowPaid) {
+            await tx.billPayment.update({ where: { id: nowPaid.id }, data: { date: next.date, amount: next.amount, method: nextPaidBy } });
+        } else {
+            await tx.billPayment.create({ data: { billId: id, date: next.date, amount: next.amount, method: nextPaidBy as PaymentMethod, createdById: user.id } });
+        }
+
+        const moneyChanged =
+            next.date.getTime() !== bill.date.getTime() || !next.amount.equals(bill.amount) || next.accountId !== bill.accountId ||
+            next.vendorId !== bill.vendorId || next.projectId !== bill.projectId || nextPaidBy !== paidBy;
+        if (moneyChanged && bill.journalEntryId) {
+            const entry = billEntry({
+                billId: id, date: next.date, amount: next.amount.toFixed(2), accountId: next.accountId, projectId: next.projectId,
+                description: next.description, billNo: next.billNo, paidNowBy: nextPaidBy === 'credit' ? null : (nextPaidBy as PaymentMethod), vendorId: next.vendorId,
+            });
+            const { entry: posted } = await amendEntry(
+                tx,
+                bill.journalEntryId,
+                { date: entry.date, description: entry.description, reference: entry.reference, lines: entry.lines },
+                { reason, userId: user.id, userName: user.name, entity: 'bill', entityId: id, before, after },
+            );
+            await tx.bill.update({ where: { id }, data: { journalEntryId: posted.id } });
+        } else {
+            if (bill.journalEntryId) {
+                await tx.journalEntry.update({ where: { id: bill.journalEntryId }, data: { description: next.description, reference: next.billNo } });
+            }
+            await tx.revision.create({ data: { entity: 'bill', entityId: id, action: 'edit', before, after, reason, userId: user.id, userName: user.name } });
+        }
+        return tx.bill.findUniqueOrThrow({ where: { id }, include: billInclude });
+    });
+    res.json(withBalance(bill));
+});
+
+/**
+ * Void an expense: its voucher and the vouchers of any payments on it are
+ * reversed (on the void date), and it is kept, marked void, for the record.
+ */
+billsRouter.post('/:id/void', requirePermission('expenses:void'), async (req, res) => {
+    const body = VoidBillBody.parse(req.body);
+    const user = currentUser(req);
+    const id = idParam(req);
+    const bill = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "bills" WHERE "id" = ${id} FOR UPDATE`;
+        const bill = await tx.bill.findUnique({ where: { id }, include: { payments: true } });
+        if (!bill) throw notFound('Expense');
+        if (bill.status === 'VOID') throw conflict('This expense is already void');
+        const date = body.date ?? bill.date;
+        const nowPaid = bill.payments.find((p) => !p.journalEntryId);
+        const before = await billSnapshot(tx, bill, nowPaid ? nowPaid.method : 'credit');
+
+        const entryIds = [bill.journalEntryId, ...bill.payments.map((p) => p.journalEntryId)].filter((x): x is string => !!x);
+        let first: string | undefined;
+        for (const entryId of entryIds) {
+            const entry = await tx.journalEntry.findUniqueOrThrow({ where: { id: entryId } });
+            if (entry.status === 'REVERSED') continue; // already undone by hand
+            if (date < entry.date) throw unprocessable(`The void date can't be before ${formatEntryNo(entry.entryNo)} (${formatDate(entry.date)})`);
+            const rev = await reverseJournalEntry(tx, entryId, { date, reason: `Expense void: ${body.reason}`, createdBy: user.id, allowAutomatic: true });
+            first ??= rev.id;
+        }
+        await tx.bill.update({ where: { id }, data: { status: 'VOID' } });
+        await recordRevision(tx, { entity: 'bill', entityId: id, action: 'void', before, reason: body.reason, userId: user.id, userName: user.name, reversalEntryId: first });
+        return tx.bill.findUniqueOrThrow({ where: { id }, include: billInclude });
+    });
+    res.json(withBalance(bill));
 });

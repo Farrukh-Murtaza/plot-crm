@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { billWithBalance } from './expenses.routes.js';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { Decimal, ZERO, dateSchema, moneySchema } from '../../lib/money.js';
@@ -20,8 +21,8 @@ const ProjectBody = z.object({
 /** Spent = bills recorded against the project and its sub-projects; paid = what's been paid on them. */
 async function spending() {
     const [bills, payments] = await Promise.all([
-        prisma.bill.groupBy({ by: ['projectId'], where: { projectId: { not: null } }, _sum: { amount: true } }),
-        prisma.billPayment.findMany({ where: { bill: { projectId: { not: null } } }, select: { amount: true, bill: { select: { projectId: true } } } }),
+        prisma.bill.groupBy({ by: ['projectId'], where: { projectId: { not: null }, status: 'ACTIVE' }, _sum: { amount: true } }),
+        prisma.billPayment.findMany({ where: { bill: { projectId: { not: null }, status: 'ACTIVE' } }, select: { amount: true, bill: { select: { projectId: true } } } }),
     ]);
     const spent = new Map(bills.map((b) => [b.projectId!, b._sum.amount ?? ZERO]));
     const paid = new Map<string, Decimal>();
@@ -81,11 +82,7 @@ projectsRouter.get('/:id', requirePermission('properties:read'), async (req, res
         spent: ids.reduce((s, id) => s.plus(spent.get(id) ?? ZERO), ZERO),
         paid: ids.reduce((s, id) => s.plus(paid.get(id) ?? ZERO), ZERO),
         children: project.children.map((c) => ({ ...c, spent: spent.get(c.id) ?? ZERO, paid: paid.get(c.id) ?? ZERO })),
-        bills: bills.map((b) => {
-            const paidAmount = b.payments.reduce((s, p) => s.plus(p.amount), ZERO);
-            const status = paidAmount.gte(b.amount) ? 'paid' : paidAmount.gt(0) ? 'partial' : 'unpaid';
-            return { ...b, paidAmount, balance: b.amount.minus(paidAmount), status };
-        }),
+        bills: bills.map(billWithBalance),
     });
 });
 

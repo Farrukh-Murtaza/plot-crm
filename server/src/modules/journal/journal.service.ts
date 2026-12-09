@@ -336,7 +336,15 @@ export async function getJournalEntry(id: string) {
     }
     const newer = entry.amendedBy ? [entry.amendedBy.id] : [];
     const history = await revisionsOf({ OR: [{ entity: 'voucher', entityId: { in: chain } }, { newEntryId: { in: [...chain, ...newer] } }, { reversalEntryId: id }] });
-    return { ...(await withCreatorNames([entry]))[0]!, history };
+    // An expense voucher belongs to a bill: its own, or a later payment on it.
+    const billId =
+        entry.sourceType === 'EXPENSE' && entry.sourceId
+            ? ((await prisma.bill.findUnique({ where: { id: entry.sourceId }, select: { id: true } }))?.id ??
+              (await prisma.billPayment.findUnique({ where: { id: entry.sourceId }, select: { billId: true } }))?.billId ??
+              null)
+            : null;
+    const billHistory = billId ? await revisionsOf({ entity: 'bill', entityId: billId, newEntryId: null }) : [];
+    return { ...(await withCreatorNames([entry]))[0]!, billId, history: [...history, ...billHistory.filter((b) => !history.some((h) => h.id === b.id))] };
 }
 
 export async function listJournalEntries(q: {
