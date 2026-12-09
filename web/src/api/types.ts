@@ -186,6 +186,8 @@ export interface ApiReceipt {
     account: { totalAmount: Money | null; totalPaid: Money; pendingAmount: Money | null };
     recordedBy: string | null;
     voucherNo: string | null;
+    /** Last time it was corrected (edit with history), for "Revised" on a reprint. */
+    revisedAt?: string | null;
 }
 
 export interface ApiPropertyDetail extends ApiPropertyBase {

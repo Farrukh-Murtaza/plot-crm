@@ -213,7 +213,7 @@ export const PropertyDetailPage = () => {
                             confirmingId={confirmPayment.isPending ? confirmPayment.variables : undefined}
                             confirmError={confirmPayment.error ? errorMessage(confirmPayment.error) : null}
                             onSlip={can('payments:read') ? setSlipPayment : undefined}
-                            onManage={can('payments:write') ? setManagePayment : undefined}
+                            onManage={can('payments:write') || can('payments:edit') || can('payments:void') ? setManagePayment : undefined}
                         />
                     )}
 

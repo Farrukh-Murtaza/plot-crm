@@ -253,6 +253,11 @@ export const VoucherDetail = () => {
                                     <ExternalLink size={16} className="mr-2" /> Open payment
                                 </Button>
                             )}
+                            {live && paymentId && can('payments:edit') && (
+                                <Button onClick={() => navigate(`/payments/${paymentId}/receipt?edit=1`)}>
+                                    <Pencil size={16} className="mr-2" /> Edit payment
+                                </Button>
+                            )}
                             {canVoidPayment && (
                                 <Button variant="secondary" className="text-danger" onClick={() => setUndoing('voidPayment')}>
                                     <Ban size={16} className="mr-2" /> Void payment

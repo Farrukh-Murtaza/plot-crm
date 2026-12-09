@@ -6,7 +6,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NewPayment, Person } from '../types/types';
 import { api, qs } from './client';
-import { ACCOUNTING_KEY } from './accounting';
+import { ACCOUNTING_KEY, type Revision } from './accounting';
 
 /** Dues figures (society.ts) change with every payment; kept here to avoid an import cycle. */
 const SOCIETY_KEY = ['society'] as const;
@@ -165,6 +165,34 @@ export const useVoidPayment = () => {
         onSuccess: invalidate,
     });
 };
+
+/** Correct a saved payment (edit with history). Send only the fields that change, plus the reason. */
+export interface PaymentEdit {
+    date?: string;
+    amount?: string;
+    type?: string;
+    method?: string;
+    receiptNo?: string;
+    description?: string;
+    notes?: string | null;
+    reason: string;
+}
+
+export const useEditPayment = () => {
+    const invalidate = useInvalidateBusinessData();
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, ...body }: PaymentEdit & { id: string }) => api.patch<ApiPayment>(`/payments/${id}`, body),
+        onSuccess: (_p, v) => {
+            void qc.invalidateQueries({ queryKey: ['payment-history', v.id] });
+            void qc.invalidateQueries({ queryKey: ['receipt'] });
+            return invalidate();
+        },
+    });
+};
+
+export const usePaymentHistory = (id: string | undefined, enabled = true) =>
+    useQuery({ queryKey: ['payment-history', id], queryFn: () => api.get<Revision[]>(`/payments/${id}/history`), enabled: !!id && enabled });
 
 export interface UnclearedCheque extends ApiPayment {
     person: { id: string; name: string } | null;

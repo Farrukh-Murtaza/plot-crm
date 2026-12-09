@@ -1,13 +1,16 @@
 import { PrintLogo } from '../../components/brand/Brand';
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { ArrowLeft, Download, Printer } from 'lucide-react';
-import { downloadSlip, useReceipt } from '../../api/queries';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Download, Pencil, Printer } from 'lucide-react';
+import { downloadSlip, usePaymentHistory, useReceipt } from '../../api/queries';
 import { errorMessage } from '../../api/client';
 import { num } from '../../api/mappers';
 import { useSettings } from '../../data/settings';
 import { FullPageSpinner } from '../../auth/RequireAuth';
-import { Button } from '../../components/ui';
+import { Button, Modal } from '../../components/ui';
+import { useAuth } from '../../auth/useAuth';
+import { EditPaymentForm } from '../../forms/EditPaymentForm';
+import { RevisionHistory } from '../../components/RevisionHistory';
 import { PAYMENT_METHODS, PAYMENT_TYPES } from '../../constants/payment';
 import { amountInWords } from '../../utils/amountInWords';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/helper';
@@ -30,6 +33,12 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
     const { id } = useParams<{ id: string }>();
     const { data: r, isLoading, error } = useReceipt(id, asCustomer);
     const settings = useSettings();
+    const { can } = useAuth();
+    const { data: history = [] } = usePaymentHistory(id, !asCustomer);
+    // ?edit=1 (from a voucher's "Edit payment") opens the edit dialog straight away.
+    const [search, setSearch] = useSearchParams();
+    const editing = search.get('edit') === '1';
+    const setEditing = (on: boolean) => setSearch((p) => { const n = new URLSearchParams(p); if (on) n.set('edit', '1'); else n.delete('edit'); return n; }, { replace: true });
 
     useEffect(() => {
         if (r) document.title = `Receipt ${r.payment.receiptNo}`;
@@ -60,6 +69,11 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
                     <ArrowLeft size={16} className="mr-2" /> Back
                 </Button>
                 <div className="flex gap-2">
+                    {!asCustomer && can('payments:edit') && r.payment.status !== 'void' && !r.payment.cancellationId && (
+                        <Button variant="secondary" onClick={() => setEditing(true)}>
+                            <Pencil size={16} className="mr-2" /> Edit
+                        </Button>
+                    )}
                     <DownloadButton paymentId={r.payment.id} receiptNo={r.payment.receiptNo} asCustomer={asCustomer} />
                     <Button onClick={() => window.print()}>
                         <Printer size={16} className="mr-2" /> Print
@@ -79,6 +93,7 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
                         <p className="text-lg font-bold uppercase tracking-wide">Payment Receipt</p>
                         <p className="font-mono">{payment.receiptNo}</p>
                         <p className="text-neutral-600">{formatDate(payment.date)}</p>
+                        {r.revisedAt && <p className="text-xs text-neutral-500">Revised {formatDate(r.revisedAt)}</p>}
                     </div>
                 </header>
 
@@ -148,6 +163,24 @@ export const ReceiptPage = ({ asCustomer = false }: { asCustomer?: boolean }) =>
                     <div className="w-48 border-t border-neutral-900 pt-1 text-center">Authorised signature &amp; stamp</div>
                 </footer>
             </article>
+
+            {!asCustomer && history.length > 0 && (
+                <div className="mx-auto mt-6 max-w-2xl px-4 print:hidden">
+                    <RevisionHistory revisions={history} title="Changes to this payment" />
+                </div>
+            )}
+
+            {!asCustomer && (
+                <Modal isOpen={editing} onClose={() => setEditing(false)} title={`Edit payment ${payment.receiptNo}`} maxWidth="lg">
+                    {editing && (
+                        <EditPaymentForm
+                            payment={{ ...payment, date: payment.date.slice(0, 10) }}
+                            onDone={() => setEditing(false)}
+                            onCancel={() => setEditing(false)}
+                        />
+                    )}
+                </Modal>
+            )}
         </div>
     );
 };
