@@ -74,7 +74,7 @@ export const PERMISSION_GROUPS = [
             p('journal:read', 'View', 'Vouchers and the cash book.'),
             p('journal:write', 'Post', 'Post vouchers and cash book entries, move ledger lines.'),
             p('journal:edit', 'Edit', 'Correct a hand-typed voucher. The old one is kept in its history.'),
-            p('journal:reverse', 'Reverse', 'Reverse a voucher, or void the payment or expense behind it.'),
+            p('journal:reverse', 'Reverse', 'Reverse a hand-typed voucher (swap every debit and credit).'),
             p('journal:check', 'Mark checked', 'Tick vouchers as checked against the paper records.'),
         ],
     },

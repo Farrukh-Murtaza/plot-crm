@@ -30,6 +30,8 @@ export interface JournalEntryInput {
     createdBy?: string | null;
     /** Set only by reverseJournalEntry. */
     reversalOfId?: string;
+    /** Set only by amendEntry: the entry this one corrects. */
+    amendedFromId?: string;
     lines: JournalLineInput[];
 }
 
@@ -46,6 +48,8 @@ const entryInclude = {
     },
     reversalOf: { select: { id: true, entryNo: true } },
     reversedBy: { select: { id: true, entryNo: true } },
+    amendedFrom: { select: { id: true, entryNo: true } },
+    amendedBy: { select: { id: true, entryNo: true } },
 } as const;
 
 /** Entries store the poster's user id; show their name. */
@@ -142,6 +146,7 @@ export async function postJournalEntry(tx: Tx, input: JournalEntryInput) {
             sourceId: input.sourceId ?? null,
             createdBy: input.createdBy ?? null,
             reversalOfId: input.reversalOfId,
+            amendedFromId: input.amendedFromId,
             lines: {
                 create: input.lines.map((line, i) => ({
                     lineNo: i + 1,
@@ -209,13 +214,128 @@ export async function reverseJournalEntry(
 }
 
 /* -------------------------------------------------------------------------- */
+/*                             EDIT WITH HISTORY                              */
+/* -------------------------------------------------------------------------- */
+
+/** Refuses a correction that would touch a closed period, with what to do instead. */
+export async function assertPeriodOpen(tx: Tx, date: Date, what: string) {
+    const closed = await tx.fiscalPeriod.findFirst({ where: { status: 'CLOSED', startDate: { lte: date }, endDate: { gte: date } } });
+    if (closed) {
+        throw unprocessable(`${what} is in "${closed.name}", which is closed. Reopen the period (Fiscal Periods) to correct it, or post a correcting voucher in an open period.`);
+    }
+}
+
+/** A voucher in words, for a revision's before / after: "Dr 5110 Electricity 5,000.00". */
+type SnapLine = { debit: Prisma.Decimal; credit: Prisma.Decimal; memo: string | null; account: { code: string; name: string } };
+const money = (d: Prisma.Decimal) => Number(d).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const snapshotOf = (e: { date: Date; description: string; reference: string | null; lines: SnapLine[] }) => ({
+    date: toDateString(e.date),
+    description: e.description,
+    reference: e.reference,
+    total: money(e.lines.reduce((t, l) => t.plus(l.debit), ZERO)),
+    lines: e.lines.map((l) => `${l.debit.isZero() ? 'Cr' : 'Dr'} ${l.account.code} ${l.account.name} ${money(l.debit.isZero() ? l.credit : l.debit)}${l.memo ? ` (${l.memo})` : ''}`),
+});
+
+export interface Editor {
+    userId: string;
+    userName: string;
+}
+
+/**
+ * Edit with history. A posted entry is never overwritten: in one transaction
+ * the old entry is reversed on its own date and the corrected one is posted,
+ * linked to it (amendedFrom). Ledgers end up as if it had been right from the
+ * start, and the revision keeps who changed what, when and why.
+ *
+ * Used for hand-typed vouchers here, and by payments and expenses for their own vouchers.
+ */
+export async function amendEntry(
+    tx: Tx,
+    originalId: string,
+    next: Omit<JournalEntryInput, 'sourceType' | 'sourceId' | 'reversalOfId' | 'amendedFromId' | 'createdBy'>,
+    opts: Editor & { reason: string; entity?: string; entityId?: string; before?: unknown; after?: unknown },
+) {
+    const original = await tx.journalEntry.findUnique({
+        where: { id: originalId },
+        include: { lines: { orderBy: { lineNo: 'asc' }, include: { account: { select: { code: true, name: true } } } } },
+    });
+    if (!original) throw notFound('Journal entry');
+    if (original.status === 'REVERSED') throw conflict(`${formatEntryNo(original.entryNo)} has already been reversed or edited; edit the newest version`);
+    if (original.sourceType === 'REVERSAL') throw conflict('A reversal entry cannot be edited');
+    await assertPeriodOpen(tx, original.date, `${formatEntryNo(original.entryNo)} (${toDateString(original.date)})`);
+    await assertPeriodOpen(tx, next.date, `The new date ${toDateString(next.date)}`);
+
+    const reversal = await reverseJournalEntry(tx, original.id, {
+        date: original.date,
+        reason: `edited: ${opts.reason}`,
+        createdBy: opts.userId,
+        allowAutomatic: true,
+    });
+    const entry = await postJournalEntry(tx, {
+        ...next,
+        sourceType: original.sourceType,
+        sourceId: original.sourceId,
+        createdBy: opts.userId,
+        amendedFromId: original.id,
+    });
+
+    await tx.revision.create({
+        data: {
+            entity: opts.entity ?? 'voucher',
+            entityId: opts.entityId ?? original.id,
+            action: 'edit',
+            before: (opts.before ?? snapshotOf(original)) as Prisma.InputJsonValue,
+            after: (opts.after ?? snapshotOf(entry)) as Prisma.InputJsonValue,
+            reason: opts.reason,
+            userId: opts.userId,
+            userName: opts.userName,
+            reversalEntryId: reversal.id,
+            newEntryId: entry.id,
+        },
+    });
+    return { entry, reversal };
+}
+
+/** Records a void / reverse in the history. */
+export const recordRevision = (tx: Tx, data: Editor & { entity: string; entityId: string; action: 'void' | 'reverse'; before: unknown; reason: string; reversalEntryId?: string }) =>
+    tx.revision.create({
+        data: {
+            entity: data.entity,
+            entityId: data.entityId,
+            action: data.action,
+            before: data.before as Prisma.InputJsonValue,
+            reason: data.reason,
+            userId: data.userId,
+            userName: data.userName,
+            reversalEntryId: data.reversalEntryId,
+        },
+    });
+
+/** History of a record, newest first, with the voucher numbers each change posted. */
+export async function revisionsOf(where: Prisma.RevisionWhereInput) {
+    const rows = await prisma.revision.findMany({ where, orderBy: { at: 'desc' } });
+    const ids = [...new Set(rows.flatMap((r) => [r.reversalEntryId, r.newEntryId].filter((x): x is string => !!x)))];
+    const entries = ids.length ? await prisma.journalEntry.findMany({ where: { id: { in: ids } }, select: { id: true, entryNo: true } }) : [];
+    const no = new Map(entries.map((e) => [e.id, e.entryNo]));
+    const ref = (id: string | null) => (id ? { id, entryNo: no.get(id) ?? null } : null);
+    return rows.map((r) => ({ ...r, reversalEntry: ref(r.reversalEntryId), newEntry: ref(r.newEntryId) }));
+}
+
+/* -------------------------------------------------------------------------- */
 /*                                  QUERIES                                   */
 /* -------------------------------------------------------------------------- */
 
 export async function getJournalEntry(id: string) {
     const entry = await prisma.journalEntry.findUnique({ where: { id }, include: entryInclude });
     if (!entry) throw notFound('Journal entry');
-    return (await withCreatorNames([entry]))[0]!;
+    // The whole chain of edits: every voucher this one replaced, and the one that replaced it.
+    const chain = [id];
+    for (let prev = entry.amendedFrom?.id; prev; ) {
+        chain.push(prev);
+        prev = (await prisma.journalEntry.findUnique({ where: { id: prev }, select: { amendedFromId: true } }))?.amendedFromId ?? undefined;
+    }
+    const history = await revisionsOf({ OR: [{ entity: 'voucher', entityId: { in: chain } }, { newEntryId: { in: chain } }, { reversalEntryId: id }] });
+    return { ...(await withCreatorNames([entry]))[0]!, history };
 }
 
 export async function listJournalEntries(q: {

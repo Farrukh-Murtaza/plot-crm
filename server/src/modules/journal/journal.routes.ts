@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { dateSchema, moneySchema } from '../../lib/money.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
-import { getJournalEntry, listJournalEntries, postCashBook, postJournalEntry, reverseJournalEntry, setChecked, voucherNeighbors } from './journal.service.js';
+import { REVERSIBLE_SOURCES, amendEntry, formatEntryNo, getJournalEntry, listJournalEntries, postCashBook, postJournalEntry, recordRevision, reverseJournalEntry, setChecked, voucherNeighbors } from './journal.service.js';
+import { conflict, notFound } from '../../lib/errors.js';
 
 import { JournalSource } from '../../generated/prisma/enums.js';
 
@@ -70,6 +71,11 @@ const CashBookBody = z.object({
         .max(300),
 });
 
+/** An edited hand-typed voucher: the new version, and why. */
+const AmendBody = ManualEntryBody.omit({ sourceType: true }).extend({
+    reason: z.string().trim().min(3, 'Say why it is being changed').max(300),
+});
+
 const ReverseBody = z.object({
     date: dateSchema,
     reason: z.string().trim().min(1),
@@ -110,6 +116,31 @@ journalRouter.post('/', requirePermission('journal:write'), async (req, res) => 
 
 journalRouter.post('/:id/reverse', requirePermission('journal:reverse'), async (req, res) => {
     const body = ReverseBody.parse(req.body);
-    const reversal = await prisma.$transaction((tx) => reverseJournalEntry(tx, idParam(req), { ...body, createdBy: currentUser(req).id }));
+    const user = currentUser(req);
+    const id = idParam(req);
+    const reversal = await prisma.$transaction(async (tx) => {
+        const reversal = await reverseJournalEntry(tx, id, { ...body, createdBy: user.id });
+        await recordRevision(tx, { entity: 'voucher', entityId: id, action: 'reverse', before: {}, reason: body.reason, userId: user.id, userName: user.name, reversalEntryId: reversal.id });
+        return reversal;
+    });
     res.status(201).json(reversal);
+});
+
+/**
+ * Edit a hand-typed voucher. The old one is reversed on its own date and the new
+ * version posted in its place, linked to it; the change is kept in its history.
+ * Automatic vouchers are edited from the payment or expense they came from.
+ */
+journalRouter.post('/:id/amend', requirePermission('journal:edit'), async (req, res) => {
+    const { reason, ...next } = AmendBody.parse(req.body);
+    const user = currentUser(req);
+    const result = await prisma.$transaction(async (tx) => {
+        const original = await tx.journalEntry.findUnique({ where: { id: idParam(req) }, select: { id: true, entryNo: true, sourceType: true } });
+        if (!original) throw notFound('Voucher');
+        if (!REVERSIBLE_SOURCES.includes(original.sourceType)) {
+            throw conflict(`${formatEntryNo(original.entryNo)} was made by a ${original.sourceType.toLowerCase()}; edit it from there`);
+        }
+        return amendEntry(tx, original.id, next, { reason, userId: user.id, userName: user.name });
+    });
+    res.status(201).json(result.entry);
 });
