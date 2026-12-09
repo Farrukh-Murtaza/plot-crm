@@ -6,21 +6,41 @@ import type { AccountType } from '../../generated/prisma/client.js';
 import type { Decimal } from '../../lib/money.js';
 import { netByAccount, rollUp } from '../accounts/accounts.service.js';
 
-/** Dashboard numbers. "This month" is the calendar month in UTC, matching DATE columns. */
-export async function getOverview(today = new Date()) {
-    const dayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+/** What the caller may see on the dashboard: counts always; money and books only with the right permission. */
+export interface OverviewAccess {
+    money: boolean;
+    books: boolean;
+}
+
+/**
+ * Dashboard numbers. "This month" is the calendar month in UTC, matching DATE columns.
+ * Money and book figures are left out (null) when the caller may not see them, so
+ * they never leave the server.
+ */
+export async function getOverview(access: OverviewAccess, today = new Date()) {
+    const y = today.getUTCFullYear(), m = today.getUTCMonth();
+    const dayStart = new Date(Date.UTC(y, m, today.getUTCDate()));
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
-    const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
-    const nextMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1));
+    const monthStart = new Date(Date.UTC(y, m, 1));
+    const nextMonth = new Date(Date.UTC(y, m + 1, 1));
+    const seriesStart = new Date(Date.UTC(y, m - 5, 1));
     const paidIn = (gte: Date, lt: Date) =>
         prisma.payment.aggregate({ where: { status: 'paid', date: { gte, lt } }, _sum: { amount: true }, _count: { _all: true } });
 
-    const [byStatus, customers, receivedToday, received, pending, missingDetails, duplicates, newEnquiries, onSale, books] = await Promise.all([
+    const [byStatus, customers, receivedToday, monthly, pending, cheques, missingDetails, duplicates, newEnquiries, onSale, books] = await Promise.all([
         prisma.property.groupBy({ by: ['status'], _count: { _all: true } }),
         prisma.person.count({ where: { ownerships: { some: { endedAt: null } } } }),
         paidIn(dayStart, dayEnd),
-        paidIn(monthStart, nextMonth),
+        prisma.$queryRaw<{ month: string; amt: string; n: number }[]>`
+            SELECT to_char(date, 'YYYY-MM') AS month, coalesce(sum(amount), 0)::text AS amt, count(*)::int AS n
+            FROM payments WHERE status = 'paid' AND date >= ${seriesStart} AND date < ${nextMonth}
+            GROUP BY 1`,
         prisma.payment.aggregate({ where: { status: { in: ['pending', 'overdue'] } }, _sum: { amount: true }, _count: { _all: true } }),
+        // Same rule as GET /payments/uncleared-cheques.
+        prisma.payment.aggregate({
+            where: { method: 'cheque', status: 'paid', chequeClearedAt: null, cancellationId: null, journalEntryId: { not: null } },
+            _sum: { amount: true }, _count: { _all: true },
+        }),
         prisma.person.count({ where: MISSING_DETAILS_WHERE }),
         findDuplicates(),
         prisma.enquiry.count({ where: { status: 'NEW' } }),
@@ -28,7 +48,7 @@ export async function getOverview(today = new Date()) {
             where: { financials: { isNot: null }, status: { in: ['sold', 'reserved'] } },
             include: { financials: true, installmentPlan: true, payments: true },
         }),
-        booksSnapshot(monthStart, nextMonth),
+        access.books ? booksSnapshot(monthStart, nextMonth) : null,
     ]);
 
     const properties = { total: 0, available: 0, reserved: 0, sold: 0, pending: 0 };
@@ -51,24 +71,44 @@ export async function getOverview(today = new Date()) {
         for (const x of late) overdueAmount = overdueAmount.plus(x.balance);
     }
 
+    // Received per calendar month, oldest first, with empty months as zero.
+    const collections = Array.from({ length: 6 }, (_, i) => {
+        const d = new Date(Date.UTC(y, m - 5 + i, 1));
+        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        const row = monthly.find((r) => r.month === key);
+        return { month: key, amount: row?.amt ?? '0', count: row?.n ?? 0 };
+    });
+    const thisMonth = collections[5]!;
+    const lastMonth = collections[4]!;
+
     return {
         properties,
         customers,
         missingDetails,
         duplicateGroups: duplicates.length,
         newEnquiries,
-        receivedToday: { amount: receivedToday._sum.amount ?? ZERO, count: receivedToday._count._all, from: dayStart },
-        receivedThisMonth: { amount: received._sum.amount ?? ZERO, count: received._count._all, from: monthStart },
-        unclearedPayments: { amount: pending._sum.amount ?? ZERO, count: pending._count._all },
-        owedOnSales: { amount: owed, plots: onSale.length },
-        overdueInstallments: { amount: overdueAmount, count: overdueCount, plots: overduePlots },
-        ...books,
+        overdueInstallments: { count: overdueCount, plots: overduePlots },
+        unclearedPayments: { count: pending._count._all },
+        chequesWaiting: { count: cheques._count._all },
+        money: access.money
+            ? {
+                receivedToday: { amount: receivedToday._sum.amount ?? ZERO, count: receivedToday._count._all, from: dayStart },
+                receivedThisMonth: { amount: thisMonth.amount, count: thisMonth.count, from: monthStart },
+                receivedLastMonth: { amount: lastMonth.amount, count: lastMonth.count },
+                collections,
+                unclearedPayments: pending._sum.amount ?? ZERO,
+                chequesWaiting: cheques._sum.amount ?? ZERO,
+                owedOnSales: { amount: owed, plots: onSale.length },
+                overdueInstallments: overdueAmount,
+            }
+            : null,
+        books,
     };
 }
 
 /** Cash, bank, this month's spending, the biggest heads and what still waits in Unclassified. */
 async function booksSnapshot(monthStart: Date, nextMonth: Date) {
-    const [balances, month, heads] = await Promise.all([
+    const [balances, month, heads, monthHeads] = await Promise.all([
         prisma.$queryRaw<{ id: string; code: string; name: string; bal: string }[]>`
             SELECT a.id, a.code, a.name, coalesce(sum(l.debit - l.credit), 0)::text AS bal
             FROM accounts a LEFT JOIN journal_lines l ON l."accountId" = a.id
@@ -88,13 +128,23 @@ async function booksSnapshot(monthStart: Date, nextMonth: Date) {
             FROM journal_lines l JOIN accounts a ON a.id = l."accountId"
             WHERE (a.type = 'EXPENSE' AND a.code <> '5100') OR a.code LIKE '132%'
             GROUP BY 1, 2, 3 HAVING sum(l.debit - l.credit) <> 0
-            ORDER BY sum(l.debit - l.credit) DESC LIMIT 8`,
+            ORDER BY sum(l.debit - l.credit) DESC LIMIT 5`,
+        prisma.$queryRaw<{ id: string; code: string; name: string; amt: string }[]>`
+            SELECT a.id, a.code, a.name, sum(l.debit - l.credit)::text AS amt
+            FROM journal_lines l
+            JOIN accounts a ON a.id = l."accountId"
+            JOIN journal_entries e ON e.id = l."entryId"
+            WHERE e.date >= ${monthStart} AND e.date < ${nextMonth}
+              AND ((a.type = 'EXPENSE' AND a.code <> '5100') OR a.code LIKE '132%')
+            GROUP BY 1, 2, 3 HAVING sum(l.debit - l.credit) > 0
+            ORDER BY sum(l.debit - l.credit) DESC LIMIT 5`,
     ]);
     const acct = (b: (typeof balances)[number]) => ({ id: b.id, code: b.code, name: b.name, balance: b.bal });
     const cash = balances.find((b) => b.code === '1110');
     const banks = balances.filter((b) => b.code.startsWith('112'));
     const cheques = balances.find((b) => b.code === '1230');
     const unclassified = balances.find((b) => b.code === '5990');
+    const head = (h: (typeof heads)[number]) => ({ id: h.id, code: h.code, name: h.name, amount: h.amt });
     const spent = (kind: string) => month.find((m) => m.kind === kind)?.amt ?? '0';
     return {
         cash: cash ? acct(cash) : null,
@@ -102,7 +152,8 @@ async function booksSnapshot(monthStart: Date, nextMonth: Date) {
         chequesInHand: cheques ? acct(cheques) : null,
         unclassified: unclassified ? acct(unclassified) : null,
         spentThisMonth: { expenses: spent('expenses'), development: spent('development') },
-        topHeads: heads.map((h) => ({ id: h.id, code: h.code, name: h.name, amount: h.amt })),
+        topHeads: heads.map(head),
+        topHeadsThisMonth: monthHeads.map(head),
     };
 }
 

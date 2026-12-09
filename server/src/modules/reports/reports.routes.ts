@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { dateSchema } from '../../lib/money.js';
-import { requirePermission } from '../../middleware/auth.js';
+import { can, requirePermission } from '../../middleware/auth.js';
 import { getBalanceSheet, getIncomeStatement, getOverview, getPortfolio, getTrialBalance } from './reports.service.js';
 
 export const reportsRouter = Router();
@@ -11,9 +11,10 @@ reportsRouter.get('/trial-balance', requirePermission('reports:trial-balance'), 
     res.json(await getTrialBalance(asOf));
 });
 
-/** Dashboard numbers: plots by status, customers, and money received this month. */
-reportsRouter.get('/overview', requirePermission('dashboard:view'), async (_req, res) => {
-    res.json(await getOverview());
+/** Dashboard numbers. Money needs dashboard:money; cash, bank and spending also need accounts:read. */
+reportsRouter.get('/overview', requirePermission('dashboard:view'), async (req, res) => {
+    const money = can(req, 'dashboard:money');
+    res.json(await getOverview({ money, books: money && can(req, 'accounts:read') }));
 });
 
 /** Every plot with owner, terms, payments and summary: feeds the Reports page. */
