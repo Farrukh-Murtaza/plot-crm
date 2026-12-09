@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Save, Settings as SettingsIcon } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
-import { Button, Card, Modal, Select, TextField } from '../../components/ui';
+import { Button, Card, Modal, Select, TextField, Textarea } from '../../components/ui';
 import { changePassword } from '../../api/auth';
 import { useAuth } from '../../auth/useAuth';
 import { useUrlState } from '../../utils/useUrlState';
@@ -169,6 +169,18 @@ const CompanySettings = () => {
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             <TextField label="Rate per Marla per Month (PKR)" helperText="0 turns monthly billing off." {...number('duesRatePerMarla')} />
                             <TextField label="Due on day of the month" helperText="1 to 28" {...number('duesDueDay')} />
+                        </div>
+                        <div className="mt-5">
+                        <Textarea
+                            label="Payment instructions on bills"
+                            name="billNote"
+                            rows={3}
+                            maxLength={600}
+                            placeholder="e.g. Pay at the site office by the 10th, or deposit in Meezan Bank, A/C title: …, A/C no: …"
+                            helperText="Printed on every dues bill. Left empty, bills show the company phone instead."
+                            value={draft.billNote}
+                            onChange={(e) => { edited.current = true; setNotice(null); setDraft((prev) => ({ ...prev, billNote: e.target.value })); }}
+                        />
                         </div>
                     </Card>
 

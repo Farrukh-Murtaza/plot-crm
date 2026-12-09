@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Undo2 } from 'lucide-react';
+import { CalendarClock, Mail, Printer, Undo2 } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Button, Card, Modal, TextField } from '../../components/ui';
-import { useDuesPreview, useDuesRuns, useOutstandingDues, useRunBilling, useUndoRun, type OutstandingDues } from '../../api/society';
+import {
+    openDuesBills, useDuesPreview, useDuesRuns, useEmailDuesBills, useOutstandingDues, useRunBilling, useUndoRun,
+    type DuesRun, type OutstandingDues,
+} from '../../api/society';
 import { useAddPayment } from '../../api/queries';
 import { errorMessage } from '../../api/client';
 import { day } from '../../api/mappers';
@@ -25,12 +28,19 @@ export const MonthlyDues = () => {
     const [period, setPeriod] = useState(currentPeriod);
     const [confirming, setConfirming] = useState(false);
     const [collecting, setCollecting] = useState<OutstandingDues | null>(null);
+    const [emailing, setEmailing] = useState<DuesRun | null>(null);
+    const [printError, setPrintError] = useState<string | null>(null);
     const preview = useDuesPreview(period);
     const { data: runs = [] } = useDuesRuns();
     const { data: outstanding = [], isLoading: loadingOwed } = useOutstandingDues();
     const run = useRunBilling();
     const undo = useUndoRun();
     const addPayment = useAddPayment();
+    const email = useEmailDuesBills();
+    const print = (runId: string, propertyIds?: string[]) => {
+        setPrintError(null);
+        openDuesBills(runId, propertyIds).catch((e) => setPrintError(errorMessage(e)));
+    };
     const p = preview.data;
     const rate = Number(p?.ratePerMarla ?? 0);
     const totalOwed = outstanding.reduce((s, r) => s + Number(r.balance), 0);
@@ -93,17 +103,27 @@ export const MonthlyDues = () => {
                             <tbody>
                                 {runs.map((r, i) => (
                                     <tr key={r.id} className="border-b border-border/50">
-                                        <td className="px-6 py-2 font-medium text-foreground">
+                                        <td className="whitespace-nowrap px-6 py-2 font-medium text-foreground">
                                             {monthName(r.period)}
-                                            <p className="text-xs font-normal text-muted-foreground">Due {formatDate(day(r.dueDate)!)}{r.createdBy ? ` · by ${r.createdBy.name}` : ''}</p>
+                                            <p className="text-xs font-normal text-muted-foreground" title={r.createdBy ? `Billed by ${r.createdBy.name}` : undefined}>Due {formatDate(day(r.dueDate)!)}</p>
                                         </td>
                                         <td className="px-4 py-2 text-right tabular-nums">{r.plotCount}</td>
                                         <td className="px-4 py-2 text-right tabular-nums">{formatAmount(r.ratePerMarla)}</td>
                                         <td className="px-4 py-2 text-right tabular-nums">{formatAmount(r.total)}</td>
-                                        <td className="px-4 py-2">
+                                        <td className="whitespace-nowrap px-4 py-2">
                                             {r.journalEntry && <Link to={`/vouchers/${r.journalEntry.id}`} className="font-mono text-primary hover:underline">{entryNo(r.journalEntry.entryNo)}</Link>}
                                         </td>
-                                        <td className="px-4 py-2 text-right">
+                                        <td className="whitespace-nowrap px-4 py-2 text-right">
+                                            <button type="button" onClick={() => print(r.id)} title="Print all bills for this month (two to an A4 page)" aria-label={`Print ${monthName(r.period)} bills`}
+                                                className="mr-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                                                <Printer size={14} /> Print
+                                            </button>
+                                            {can('billing:write') && (
+                                                <button type="button" onClick={() => { email.reset(); setEmailing(r); }} title="Email each owner their bill" aria-label={`Email ${monthName(r.period)} bills`}
+                                                    className="mr-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                                                    <Mail size={14} /> Email
+                                                </button>
+                                            )}
                                             {i === 0 && can('billing:write') && (
                                                 <button
                                                     type="button"
@@ -122,6 +142,7 @@ export const MonthlyDues = () => {
                         </table>
                     </div>
                     {undo.error && <p role="alert" className="px-6 pb-4 text-sm text-danger">{errorMessage(undo.error)}</p>}
+                    {printError && <p role="alert" className="px-6 pb-4 text-sm text-danger">Couldn't open the bills: {printError}</p>}
                 </Card>
             </div>
 
@@ -184,6 +205,51 @@ export const MonthlyDues = () => {
                         <div className="flex gap-3 border-t border-border pt-4">
                             <Button variant="secondary" className="flex-1" onClick={() => setConfirming(false)}>Cancel</Button>
                             <Button className="flex-1" loading={run.isPending} onClick={() => run.mutate(period, { onSuccess: () => setConfirming(false) })}>Bill Month</Button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
+
+            <Modal isOpen={!!emailing} onClose={() => setEmailing(null)} title={emailing ? `Email ${monthName(emailing.period)} bills` : ''} maxWidth="md">
+                {emailing && !email.data && (
+                    <div className="space-y-4">
+                        <p className="text-sm text-foreground">
+                            Each of the {emailing.plotCount} owner{emailing.plotCount === 1 ? '' : 's'} with an email address on file gets their own bill as a PDF.
+                            Owners without an email are listed afterwards, so you can print theirs.
+                        </p>
+                        {email.error && <p role="alert" className="text-sm text-danger">{errorMessage(email.error)}</p>}
+                        <div className="flex gap-3 border-t border-border pt-4">
+                            <Button variant="secondary" className="flex-1" onClick={() => setEmailing(null)}>Cancel</Button>
+                            <Button className="flex-1" loading={email.isPending} onClick={() => email.mutate(emailing.id)}>Send bills</Button>
+                        </div>
+                    </div>
+                )}
+                {emailing && email.data && (
+                    <div className="space-y-4 text-sm">
+                        <p className="text-foreground">
+                            <span className="font-semibold">{email.data.sent.length}</span> bill{email.data.sent.length === 1 ? '' : 's'} emailed
+                            {email.data.noEmail.length > 0 && <>; <span className="font-semibold">{email.data.noEmail.length}</span> owner{email.data.noEmail.length === 1 ? ' has' : 's have'} no email</>}.
+                        </p>
+                        {email.data.failed && (
+                            <p role="alert" className="text-danger">
+                                Stopped at {email.data.failed.plot} ({email.data.failed.owner}): {email.data.failed.error}. Bills after it were not sent.
+                            </p>
+                        )}
+                        {email.data.noEmail.length > 0 && (
+                            <div>
+                                <p className="mb-1 font-medium text-foreground">To print and deliver by hand</p>
+                                <ul className="max-h-48 space-y-0.5 overflow-auto text-muted-foreground">
+                                    {email.data.noEmail.map((x) => <li key={x.propertyId}>Plot {x.plot} · {x.owner}</li>)}
+                                </ul>
+                            </div>
+                        )}
+                        <div className="flex gap-3 border-t border-border pt-4">
+                            <Button variant="secondary" className="flex-1" onClick={() => setEmailing(null)}>Close</Button>
+                            {email.data.noEmail.length > 0 && (
+                                <Button className="flex flex-1 items-center justify-center gap-2" onClick={() => print(emailing.id, email.data!.noEmail.map((x) => x.propertyId))}>
+                                    <Printer size={16} /> Print these {email.data.noEmail.length}
+                                </Button>
+                            )}
                         </div>
                     </div>
                 )}

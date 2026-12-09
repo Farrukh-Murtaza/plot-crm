@@ -298,6 +298,8 @@ export interface AppSettings {
     duesRatePerMarla: number;
     /** Day of the month the dues are due. */
     duesDueDay: number;
+    /** Printed on dues bills: how and where to pay. */
+    billNote: string;
 }
 
 /* -------------------------------------------------------------------------- */

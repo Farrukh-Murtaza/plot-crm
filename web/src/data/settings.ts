@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     receiptPrefix: 'R',
     duesRatePerMarla: 0,
     duesDueDay: 10,
+    billNote: '',
 };
 
 // The copy used to live under an older name; it is reloaded from the server at sign-in.
@@ -41,6 +42,7 @@ interface ApiSettings {
     receiptPrefix: string;
     duesRatePerMarla: string;
     duesDueDay: number;
+    billNote: string;
 }
 
 /** Customers only get the company fields; anything missing keeps its default. */
@@ -60,6 +62,7 @@ const fromApi = (s: Partial<ApiSettings>): AppSettings => {
         receiptPrefix: s.receiptPrefix ?? d.receiptPrefix,
         duesRatePerMarla: n(s.duesRatePerMarla, d.duesRatePerMarla),
         duesDueDay: s.duesDueDay ?? d.duesDueDay,
+        billNote: s.billNote ?? d.billNote,
     };
 };
 
@@ -80,8 +83,8 @@ export const saveSettings = async (settings: AppSettings) => {
     settingsStore.set(fromApi(saved));
 };
 
-/** Puts the defaults back but keeps the company's own name and contact details. */
+/** Puts the defaults back but keeps the company's own name, contact details and bill instructions. */
 export const resetSettings = () => {
-    const { companyName, companyPhone, companyEmail, companyAddress } = getSettings();
-    return saveSettings({ ...DEFAULT_SETTINGS, companyName, companyPhone, companyEmail, companyAddress });
+    const { companyName, companyPhone, companyEmail, companyAddress, billNote } = getSettings();
+    return saveSettings({ ...DEFAULT_SETTINGS, companyName, companyPhone, companyEmail, companyAddress, billNote });
 };

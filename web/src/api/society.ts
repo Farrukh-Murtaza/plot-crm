@@ -337,7 +337,36 @@ export const useDuesPreview = (period: string) =>
         staleTime: 0,
     });
 
-export const useDuesRuns = () => useQuery({ queryKey: k.duesRuns, queryFn: () => api.get<DuesRun[]>('/dues/runs') });
+export const useDuesRuns = (enabled = true) => useQuery({ queryKey: k.duesRuns, queryFn: () => api.get<DuesRun[]>('/dues/runs'), enabled });
+
+/**
+ * Opens a month's dues bills (PDF, two to an A4 page) in a new tab to print.
+ * The tab is opened first, while the click still counts, so pop-up blockers allow it.
+ */
+export const openDuesBills = async (runId: string, propertyIds?: string[]) => {
+    const tab = window.open('', '_blank');
+    try {
+        const blob = await api.blob(`/dues/runs/${runId}/bills.pdf${qs({ propertyIds: propertyIds?.join(',') })}`);
+        const url = URL.createObjectURL(blob);
+        if (tab) tab.location.href = url;
+        else window.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+    } catch (err) {
+        tab?.close();
+        throw err;
+    }
+};
+
+export interface DuesBillsEmailed {
+    period: string;
+    sent: { propertyId: string; plot: string; owner: string; to: string }[];
+    noEmail: { propertyId: string; plot: string; owner: string }[];
+    failed: { propertyId: string; plot: string; owner: string; error: string } | null;
+}
+
+/** Emails each owner their bill; the server notes it on the plot. */
+export const useEmailDuesBills = () =>
+    useMutation({ mutationFn: (runId: string) => api.post<DuesBillsEmailed>(`/dues/runs/${runId}/email`, {}) });
 
 export const useRunBilling = () => {
     const invalidate = useInvalidate();
