@@ -13,6 +13,7 @@ import { RecordExpenseForm } from '../../forms/RecordExpenseForm';
 import { PayBillForm } from '../../forms/PayBillForm';
 import { formatAmount } from '../../utils/accounting';
 import { BillsTable } from './BillsTable';
+import { ManageExpenseModal } from './ManageExpenseModal';
 
 type Tab = 'bills' | 'vendors';
 
@@ -76,6 +77,7 @@ const BillsTab = ({ canWrite }: { canWrite: boolean }) => {
     const [filters, setFilters] = useState<BillFilters>({ page: 1 });
     const [search, setSearch] = useState('');
     const [paying, setPaying] = useState<Bill | null>(null);
+    const [managing, setManaging] = useState<string | null>(null);
     const { data, isFetching, error } = useBills(filters);
     const { data: vendors = [] } = useVendors();
     const { data: projects = [] } = useProjects();
@@ -113,7 +115,7 @@ const BillsTab = ({ canWrite }: { canWrite: boolean }) => {
                 <Select
                     value={filters.status ?? ''}
                     onChange={(e) => set({ status: (e.target.value || undefined) as BillFilters['status'] })}
-                    options={[{ value: '', label: 'Paid & unpaid' }, { value: 'unpaid', label: 'Still owed' }, { value: 'paid', label: 'Paid' }]}
+                    options={[{ value: '', label: 'Paid & unpaid' }, { value: 'unpaid', label: 'Still owed' }, { value: 'paid', label: 'Paid' }, { value: 'void', label: 'Voided' }]}
                     placeholder=""
                     aria-label="Status"
                 />
@@ -135,8 +137,9 @@ const BillsTab = ({ canWrite }: { canWrite: boolean }) => {
             {error && <p className="mb-4 text-sm text-danger">{errorMessage(error)}</p>}
 
             <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
-                <BillsTable bills={data?.items ?? []} onPay={canWrite ? setPaying : undefined} empty={data ? 'No expenses match.' : 'Loading…'} />
+                <BillsTable bills={data?.items ?? []} onPay={canWrite ? setPaying : undefined} onManage={(b) => setManaging(b.id)} empty={data ? 'No expenses match.' : 'Loading…'} />
             </Card>
+            {managing && <ManageExpenseModal billId={managing} onClose={() => setManaging(null)} />}
 
             {pages > 1 && (
                 <div className="mt-4 flex items-center justify-end gap-2 text-sm">

@@ -82,6 +82,8 @@ export interface JournalEntry {
     checkedAt: string | null;
     checkedBy: string | null;
     lines: JournalLine[];
+    /** For an expense voucher: the bill it belongs to. */
+    billId?: string | null;
     /** Every edit, void or reversal of this voucher and the ones it replaced, newest first. */
     history?: Revision[];
 }

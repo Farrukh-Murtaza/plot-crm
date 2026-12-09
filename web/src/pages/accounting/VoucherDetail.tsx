@@ -7,6 +7,7 @@ import { useAccounts, useCheckVoucher, usePrefetchVoucher, useReverseVoucher, us
 import { useProjects, useVendors } from '../../api/society';
 import { useVoidPayment } from '../../api/queries';
 import { RevisionHistory } from '../../components/RevisionHistory';
+import { ManageExpenseModal } from '../society/ManageExpenseModal';
 import { errorMessage } from '../../api/client';
 import { day } from '../../api/mappers';
 import { useAuth } from '../../auth/useAuth';
@@ -33,6 +34,8 @@ export const VoucherDetail = () => {
     };
     const [date, setDate] = useState(todayISO);
     const [reason, setReason] = useState('');
+    /** The expense dialog, for an expense voucher: opened on its menu, edit or void. */
+    const [expense, setExpense] = useState<'menu' | 'edit' | 'void' | null>(null);
 
     // The list this voucher was opened from (an account ledger, a payee, a work…), so Previous / Next stay inside it.
     const [search] = useSearchParams();
@@ -93,6 +96,7 @@ export const VoucherDetail = () => {
     const paymentId = v?.sourceType === 'PAYMENT' ? v.sourceId : null;
     const canVoidPayment = live && !!paymentId && can('payments:void');
     const undo = undoing === 'voidPayment' ? voidPayment : reverse;
+    const billId = v?.billId ?? null;
 
     return (
         <DashboardLayout
@@ -236,7 +240,7 @@ export const VoucherDetail = () => {
                         </p>
                     )}
 
-                    {(canEdit || canReverse || paymentId) && (
+                    {(canEdit || canReverse || paymentId || billId) && (
                         <div className="mt-4 flex flex-wrap gap-2 print:hidden">
                             {canEdit && (
                                 <Button onClick={() => navigate(`/vouchers/${v.id}/edit`)}>
@@ -258,6 +262,21 @@ export const VoucherDetail = () => {
                                     <Pencil size={16} className="mr-2" /> Edit payment
                                 </Button>
                             )}
+                            {live && billId && can('expenses:edit') && (
+                                <Button onClick={() => setExpense('edit')}>
+                                    <Pencil size={16} className="mr-2" /> Edit expense
+                                </Button>
+                            )}
+                            {live && billId && can('expenses:void') && (
+                                <Button variant="secondary" className="text-danger" onClick={() => setExpense('void')}>
+                                    <Ban size={16} className="mr-2" /> Void expense
+                                </Button>
+                            )}
+                            {billId && !live && (can('expenses:read') || can('accounts:read')) && (
+                                <Button variant="secondary" onClick={() => setExpense('menu')}>
+                                    <ExternalLink size={16} className="mr-2" /> Open expense
+                                </Button>
+                            )}
                             {canVoidPayment && (
                                 <Button variant="secondary" className="text-danger" onClick={() => setUndoing('voidPayment')}>
                                     <Ban size={16} className="mr-2" /> Void payment
@@ -267,6 +286,7 @@ export const VoucherDetail = () => {
                     )}
 
                     {!!v.history?.length && <div className="mt-6"><RevisionHistory revisions={v.history} /></div>}
+                    {expense && billId && <ManageExpenseModal billId={billId} start={expense} onClose={() => setExpense(null)} />}
 
                     <Modal isOpen={reversing} onClose={() => setReversing(false)} title={undoing === 'voidPayment' ? 'Void this payment' : `Reverse ${entryNo(v.entryNo)}`} maxWidth="md">
                         <form

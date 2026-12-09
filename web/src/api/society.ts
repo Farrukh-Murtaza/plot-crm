@@ -4,7 +4,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, qs } from './client';
-import { ACCOUNTING_KEY } from './accounting';
+import { ACCOUNTING_KEY, type Revision } from './accounting';
 import { keys } from './queries';
 import type { Money } from './types';
 import type { PaymentMethod } from '../constants/payment';
@@ -40,12 +40,18 @@ export interface Bill {
     amount: Money;
     paidAmount: Money;
     balance: Money;
-    status: 'paid' | 'partial' | 'unpaid';
+    /** void: cancelled (its vouchers reversed); kept for the record and owes nothing. */
+    status: 'paid' | 'partial' | 'unpaid' | 'void';
+    vendorId: string | null;
+    projectId: string | null;
+    journalEntryId: string | null;
     vendor: { id: string; name: string } | null;
     project: { id: string; name: string } | null;
     account: { id: string; code: string; name: string };
-    payments: { id: string; date: string; amount: Money; method: PaymentMethod; reference: string | null }[];
+    payments: { id: string; date: string; amount: Money; method: PaymentMethod; reference: string | null; journalEntryId: string | null }[];
     createdBy: { name: string } | null;
+    /** Only on GET /bills/:id. */
+    history?: Revision[];
 }
 
 export interface ProjectDetail extends Omit<Project, 'spent' | 'paid'> {
@@ -123,7 +129,7 @@ export interface BillInput {
 export interface BillFilters {
     vendorId?: string;
     projectId?: string;
-    status?: 'paid' | 'unpaid';
+    status?: 'paid' | 'unpaid' | 'void';
     from?: string;
     to?: string;
     q?: string;
@@ -279,6 +285,35 @@ export const useRecordBills = () => {
     return useMutation({
         mutationFn: (rows: BillInput[]) =>
             api.post<{ recorded: { row: number; id: string; entryNo: number; journalEntryId: string }[] }>('/bills/bulk', { rows }),
+        onSuccess: invalidate,
+    });
+};
+
+export const useBill = (id: string | undefined) =>
+    useQuery({ queryKey: [...SOCIETY_KEY, 'bill', id], queryFn: () => api.get<Bill>(`/bills/${id}`), enabled: !!id });
+
+/** Correct a saved expense (edit with history): only what changes, and why. paidBy "credit" = owed to the vendor. */
+export interface BillEdit {
+    date?: string;
+    billNo?: string | null;
+    description?: string;
+    amount?: string;
+    vendorId?: string | null;
+    projectId?: string | null;
+    accountId?: string;
+    paidBy?: PaymentMethod | 'credit';
+    reason: string;
+}
+
+export const useEditBill = () => {
+    const invalidate = useInvalidate();
+    return useMutation({ mutationFn: ({ id, ...body }: BillEdit & { id: string }) => api.patch<Bill>(`/bills/${id}`, body), onSuccess: invalidate });
+};
+
+export const useVoidBill = () => {
+    const invalidate = useInvalidate();
+    return useMutation({
+        mutationFn: ({ id, ...body }: { id: string; date?: string; reason: string }) => api.post<Bill>(`/bills/${id}/void`, body),
         onSuccess: invalidate,
     });
 };

@@ -16,6 +16,7 @@ import { PayBillForm } from '../../forms/PayBillForm';
 import { formatDate } from '../../utils/helper';
 import { formatAmount } from '../../utils/accounting';
 import { BillsTable } from './BillsTable';
+import { ManageExpenseModal } from './ManageExpenseModal';
 import { BudgetBar } from './BudgetBar';
 import { ProjectForm } from './ProjectForm';
 import { STATUS_LABEL, STATUS_STYLE } from './projectStatus';
@@ -26,6 +27,7 @@ export const ProjectDetail = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const { can } = useAuth();
+    const [managing, setManaging] = useState<string | null>(null);
     const { data: p, isLoading, error } = useProject(id);
     const { data: projects = [] } = useProjects();
     const record = useRecordBill();
@@ -127,7 +129,7 @@ export const ProjectDetail = () => {
 
                     <Card className="overflow-hidden">
                         <h2 className="px-6 pt-6 text-lg font-semibold text-foreground">Expenses{p.children.length ? ' (including its works)' : ''}</h2>
-                        <BillsTable bills={p.bills} showProject={p.children.length > 0} onPay={can('expenses:write') ? setPaying : undefined} empty="No expenses recorded for this project yet." />
+                        <BillsTable bills={p.bills} showProject={p.children.length > 0} onPay={can('expenses:write') ? setPaying : undefined} onManage={(b) => setManaging(b.id)} empty="No expenses recorded for this project yet." />
                     </Card>
                 </div>
             )}
@@ -175,6 +177,7 @@ export const ProjectDetail = () => {
                             />
                         )}
                     </Modal>
+                    {managing && <ManageExpenseModal billId={managing} onClose={() => setManaging(null)} />}
                 </>
             )}
         </DashboardLayout>
