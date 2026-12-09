@@ -334,7 +334,8 @@ export async function getJournalEntry(id: string) {
         chain.push(prev);
         prev = (await prisma.journalEntry.findUnique({ where: { id: prev }, select: { amendedFromId: true } }))?.amendedFromId ?? undefined;
     }
-    const history = await revisionsOf({ OR: [{ entity: 'voucher', entityId: { in: chain } }, { newEntryId: { in: chain } }, { reversalEntryId: id }] });
+    const newer = entry.amendedBy ? [entry.amendedBy.id] : [];
+    const history = await revisionsOf({ OR: [{ entity: 'voucher', entityId: { in: chain } }, { newEntryId: { in: [...chain, ...newer] } }, { reversalEntryId: id }] });
     return { ...(await withCreatorNames([entry]))[0]!, history };
 }
 

@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { dateSchema, moneySchema } from '../../lib/money.js';
 import { authenticate, can, currentUser, requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { AppError, unprocessable } from '../../lib/errors.js';
-import { clearCheque, confirmPayment, emailSlip, getReceipt, recordPayment, slipPdf, voidPayment } from './payments.service.js';
+import { clearCheque, confirmPayment, editPayment, emailSlip, getReceipt, paymentHistory, recordPayment, slipPdf, voidPayment } from './payments.service.js';
 
 export const PAYMENT_TYPES = ['installment', 'booking', 'full_payment', 'penalty', 'transfer_fee', 'maintenance', 'other'] as const;
 export const PAYMENT_METHODS = ['cash', 'bank_transfer', 'cheque', 'online'] as const;
@@ -20,6 +20,18 @@ const NewPaymentBody = z.object({
     status: z.enum(['paid', 'pending', 'overdue']),
     method: z.enum(PAYMENT_METHODS),
     notes: z.string().trim().optional(),
+});
+
+/** A correction to a saved payment: only the fields that change, and why. */
+const EditPaymentBody = z.object({
+    date: dateSchema.optional(),
+    amount: moneySchema.optional(),
+    type: z.enum(PAYMENT_TYPES).optional(),
+    method: z.enum(PAYMENT_METHODS).optional(),
+    receiptNo: z.string().trim().min(1).optional(),
+    description: z.string().trim().min(1).optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+    reason: z.string().trim().min(3, 'Say why it is being changed').max(300),
 });
 
 /** Mounted at /api/properties/:propertyId/payments */
@@ -116,6 +128,18 @@ paymentsRouter.get('/uncleared-cheques', requirePermission('payments:read'), asy
 
 paymentsRouter.get('/:id/receipt', requirePermission('payments:read'), async (req, res) => {
     res.json(await getReceipt(idParam(req)));
+});
+
+/** Edit with history: same payment and receipt no.; the voucher is corrected with a linked reversal. */
+paymentsRouter.patch('/:id', requirePermission('payments:edit'), async (req, res) => {
+    const { reason, ...changes } = EditPaymentBody.parse(req.body);
+    const user = currentUser(req);
+    res.json(await editPayment(idParam(req), changes, { reason, userId: user.id, userName: user.name }));
+});
+
+/** Who edited or voided this payment, when and why. */
+paymentsRouter.get('/:id/history', requirePermission('payments:read'), async (req, res) => {
+    res.json(await paymentHistory(idParam(req)));
 });
 
 /** Pending → paid (e.g. a cheque cleared). Posts it to the ledger. */

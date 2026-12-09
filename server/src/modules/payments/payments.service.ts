@@ -2,7 +2,8 @@ import type { PaymentMethod, PaymentStatus, PaymentType } from '../../generated/
 import { prisma, type Tx } from '../../lib/prisma.js';
 import { Decimal } from '../../lib/money.js';
 import { conflict, notFound, unprocessable } from '../../lib/errors.js';
-import { formatEntryNo, postJournalEntry, reverseJournalEntry } from '../journal/journal.service.js';
+import { amendEntry, formatEntryNo, postJournalEntry, recordRevision, revisionsOf, reverseJournalEntry, type Editor } from '../journal/journal.service.js';
+import { toDateString } from '../../lib/money.js';
 import { SYSTEM_ACCOUNTS, chequeClearedEntry, paymentReceivedEntry } from '../posting/postingRules.js';
 import { summarize } from '../properties/properties.service.js';
 import { sendMail } from '../../lib/mailer.js';
@@ -137,10 +138,103 @@ export async function voidPayment(paymentId: string, opts: { reason: string; dat
             where: { id: payment.id },
             data: { status: 'void', voidedAt: new Date(), voidReason: reason, voidedBy: opts.userName, bounced: !!opts.bounced },
         });
+        await recordRevision(tx, { entity: 'payment', entityId: payment.id, action: 'void', before: paymentSnapshot(payment), reason, userId: opts.userId, userName: opts.userName });
         await reopenIfNotFullyPaid(tx, payment.propertyId);
         return updated;
     });
 }
+
+/** A payment in words, for its history. */
+const paymentSnapshot = (p: { date: Date; amount: Decimal; method: PaymentMethod; type: PaymentType; receiptNo: string; description: string; notes: string | null }) => ({
+    date: toDateString(p.date),
+    amount: Number(p.amount).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    method: p.method.replace('_', ' '),
+    type: p.type.replace('_', ' '),
+    receiptNo: p.receiptNo,
+    description: p.description,
+    notes: p.notes,
+});
+
+export interface PaymentChanges {
+    date?: Date;
+    amount?: string;
+    method?: PaymentMethod;
+    type?: PaymentType;
+    receiptNo?: string;
+    description?: string;
+    notes?: string | null;
+}
+
+/**
+ * Edit with history. The payment keeps its id and receipt number. A change to
+ * the money (date, amount, method, type) reverses its voucher and posts the
+ * corrected one, linked; a change to the words only updates them in place.
+ * Either way the before and after are kept with the reason. The plot balance
+ * and installments follow by themselves, as they are worked out from payments.
+ */
+export async function editPayment(paymentId: string, changes: PaymentChanges, opts: Editor & { reason: string }) {
+    return prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "payments" WHERE "id" = ${paymentId} FOR UPDATE`;
+        const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { transfer: { select: { id: true } }, property: { select: { projectId: true } } } });
+        if (!payment) throw notFound('Payment');
+        if (payment.status === 'void') throw conflict('This payment is void; record a new one instead');
+        if (payment.cancellationId) throw conflict('This payment belongs to a cancelled sale; its money was settled in the cancellation');
+        if (payment.transfer) throw conflict('This is the fee of a plot transfer and cannot be edited on its own');
+        if (changes.amount !== undefined && new Decimal(changes.amount).lte(0)) throw unprocessable('Amount must be greater than zero');
+
+        const next = {
+            date: changes.date ?? payment.date,
+            amount: changes.amount !== undefined ? new Decimal(changes.amount) : payment.amount,
+            method: changes.method ?? payment.method,
+            type: changes.type ?? payment.type,
+            receiptNo: changes.receiptNo ?? payment.receiptNo,
+            description: changes.description ?? payment.description,
+            notes: changes.notes === undefined ? payment.notes : changes.notes,
+        };
+        const before = paymentSnapshot(payment);
+        const after = paymentSnapshot(next);
+        if (JSON.stringify(before) === JSON.stringify(after)) throw unprocessable('Nothing was changed');
+
+        if (next.receiptNo !== payment.receiptNo && (await tx.payment.findUnique({ where: { receiptNo: next.receiptNo } }))) {
+            throw conflict(`Receipt no. ${next.receiptNo} is already used by another payment`);
+        }
+        const moneyChanged =
+            next.date.getTime() !== payment.date.getTime() || !next.amount.equals(payment.amount) || next.method !== payment.method || next.type !== payment.type;
+        if (payment.chequeClearedAt && (!next.amount.equals(payment.amount) || next.method !== payment.method)) {
+            throw conflict('This cheque has already been cleared into the bank. To change its amount or method, void it and record it again.');
+        }
+        if (payment.chequeClearedAt && next.date > payment.chequeClearedAt) {
+            throw unprocessable(`The date cannot be after the cheque was cleared (${formatDate(payment.chequeClearedAt)})`);
+        }
+
+        const updated = await tx.payment.update({ where: { id: payment.id }, data: { ...next, amount: next.amount } });
+
+        if (payment.status === 'paid' && payment.journalEntryId && moneyChanged) {
+            const entry = paymentReceivedEntry({ ...updated, amount: updated.amount.toFixed(2), projectId: payment.property.projectId });
+            const { entry: posted } = await amendEntry(
+                tx,
+                payment.journalEntryId,
+                { date: entry.date, description: entry.description, reference: entry.reference, lines: entry.lines },
+                { ...opts, entity: 'payment', entityId: payment.id, before, after },
+            );
+            await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: posted.id } });
+            await reopenIfNotFullyPaid(tx, payment.propertyId);
+            await markSoldIfFullyPaid(tx, payment.propertyId);
+        } else {
+            // Words only (or not posted yet): nothing in the ledger moves.
+            if (payment.journalEntryId) {
+                await tx.journalEntry.update({ where: { id: payment.journalEntryId }, data: { description: next.description, reference: next.receiptNo } });
+            }
+            await tx.revision.create({
+                data: { entity: 'payment', entityId: payment.id, action: 'edit', before, after, reason: opts.reason, userId: opts.userId, userName: opts.userName },
+            });
+        }
+        return tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
+    });
+}
+
+/** Every edit and void of a payment, newest first. */
+export const paymentHistory = (paymentId: string) => revisionsOf({ entity: 'payment', entityId: paymentId });
 
 async function reopenIfNotFullyPaid(tx: Tx, propertyId: string) {
     const p = await tx.property.findUniqueOrThrow({
@@ -187,6 +281,8 @@ export async function getReceipt(paymentId: string) {
         account: { totalAmount: summary.totalAmount, totalPaid: summary.totalPaid, pendingAmount: summary.pendingAmount },
         recordedBy: recordedBy?.name ?? null,
         voucherNo: journalEntry ? `JV-${String(journalEntry.entryNo).padStart(6, '0')}` : null,
+        /** When it was last corrected, so a reprint says "Revised". */
+        revisedAt: (await prisma.revision.findFirst({ where: { entity: 'payment', entityId: paymentId, action: 'edit' }, orderBy: { at: 'desc' }, select: { at: true } }))?.at ?? null,
     };
 }
 
